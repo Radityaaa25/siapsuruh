@@ -1,10 +1,21 @@
 import { analyzeTask } from "@siapsuruh/ai";
 import { AnalyzeInput } from "@siapsuruh/validators";
 import { NextResponse } from "next/server";
+import { getServerSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const supabase = await getServerSupabase();
+  if (supabase) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: "Harus masuk untuk menganalisis tugas." }, { status: 401 });
+    }
+  }
+
   let body: unknown;
   try {
     body = await request.json();

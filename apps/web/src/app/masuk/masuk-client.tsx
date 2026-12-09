@@ -1,12 +1,18 @@
 "use client";
 
-import { Badge, Button, Field, Icon, Input } from "@siapsuruh/ui";
+import { Button, Field, Icon, Input } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { Turnstile } from "@/components/turnstile";
 import { getBrowserSupabase } from "@/lib/supabase/browser";
-import { authCallbackUrl } from "@/lib/supabase/config";
+import { authCallbackUrl, getTurnstileSiteKey, safeNextPath } from "@/lib/supabase/config";
+
+type Mode = "masuk" | "daftar" | "reset";
+type ResetSession = "checking" | "ready" | "missing";
+
+const MIN_PASSWORD = 8;
 
 function GoogleIcon() {
   return (
@@ -28,170 +34,524 @@ function GoogleIcon() {
   );
 }
 
-export function MasukClient() {
-  const [mode, setMode] = useState<"masuk" | "daftar">("masuk");
+function friendlyAuthError(error: unknown, mode: Mode): string {
+  const raw = error instanceof Error ? error.message : "";
+  const message = raw.toLowerCase();
+  if (message.includes("invalid login credentials")) return "Email atau kata sandi salah.";
+  if (message.includes("email not confirmed")) {
+    return "Email belum dikonfirmasi. Cek inbox atau minta tautan baru.";
+  }
+  if (message.includes("user already registered")) {
+    return "Email ini sudah terdaftar. Coba masuk.";
+  }
+  if (message.includes("password should be")) {
+    return `Kata sandi terlalu lemah. Gunakan minimal ${MIN_PASSWORD} karakter.`;
+  }
+  if (message.includes("rate limit") || message.includes("too many")) {
+    return "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.";
+  }
+  if (message.includes("captcha")) {
+    return "Verifikasi keamanan gagal. Selesaikan ulang lalu coba lagi.";
+  }
+  if (message.includes("provider is not enabled")) {
+    return "Login Google belum aktif. Gunakan email dan kata sandi dulu.";
+  }
+  if (mode === "reset") return "Gagal memperbarui kata sandi. Minta tautan reset baru.";
+  return raw || "Gagal memproses. Coba lagi.";
+}
+
+function PasswordInput({
+  id,
+  value,
+  onChange,
+  autoComplete,
+  placeholder,
+  show,
+  onToggle,
+  minLength,
+  invalid,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: string;
+  placeholder: string;
+  show: boolean;
+  onToggle: () => void;
+  minLength?: number;
+  invalid?: boolean;
+}) {
+  return (
+    <div className="input-group input-group--action">
+      <Icon name="lock" />
+      <input
+        className="input"
+        id={id}
+        type={show ? "text" : "password"}
+        autoComplete={autoComplete}
+        placeholder={placeholder}
+        minLength={minLength}
+        value={value}
+        aria-invalid={invalid || undefined}
+        onChange={(event) => onChange(event.target.value)}
+        required
+      />
+      <button
+        type="button"
+        className="auth-eye"
+        aria-label={show ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+        aria-pressed={show}
+        onClick={onToggle}
+      >
+        <Icon name={show ? "eye-off" : "eye"} />
+      </button>
+    </div>
+  );
+}
+
+export function MasukClient({
+  next,
+  initialMode = "masuk",
+  initialError = null,
+}: {
+  next?: string;
+  initialMode?: Mode;
+  initialError?: string | null;
+}) {
+  const redirectTo = safeNextPath(next);
+  const turnstileKey = getTurnstileSiteKey();
+
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(
+    initialError ? "Tautan tidak valid atau sudah kedaluwarsa. Coba lagi." : null,
+  );
+  const [notice, setNotice] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [fullName, setFullName] = useState("");
+  const [agreed, setAgreed] = useState(false);
+  const [adult, setAdult] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaNonce, setCaptchaNonce] = useState(0);
+  const [resetSession, setResetSession] = useState<ResetSession>("checking");
   const router = useRouter();
+
+  useEffect(() => {
+    if (mode !== "reset") return;
+    const supabase = getBrowserSupabase();
+    if (!supabase) {
+      setResetSession("ready");
+      return;
+    }
+    let active = true;
+    setResetSession("checking");
+    void (async () => {
+      const { data } = await supabase.auth.getUser();
+      if (active) setResetSession(data.user ? "ready" : "missing");
+    })();
+    return () => {
+      active = false;
+    };
+  }, [mode]);
+
+  function changeMode(nextMode: "masuk" | "daftar") {
+    setMode(nextMode);
+    setError(null);
+    setNotice(null);
+    setCaptchaToken(null);
+    setCaptchaNonce((value) => value + 1);
+  }
+
+  function resetCaptcha() {
+    setCaptchaToken(null);
+    setCaptchaNonce((value) => value + 1);
+  }
+
+  function requireCaptcha(): boolean {
+    if (turnstileKey && !captchaToken) {
+      setError("Selesaikan verifikasi keamanan terlebih dahulu.");
+      return false;
+    }
+    return true;
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const supabase = getBrowserSupabase();
+    setError(null);
+    setNotice(null);
 
+    if (mode === "daftar") {
+      if (fullName.trim().length < 2) {
+        setError("Nama lengkap minimal 2 karakter.");
+        return;
+      }
+      if (password.length < MIN_PASSWORD) {
+        setError(`Kata sandi minimal ${MIN_PASSWORD} karakter.`);
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError("Konfirmasi kata sandi belum sama.");
+        return;
+      }
+      if (!agreed || !adult) {
+        setError("Setujui syarat layanan dan konfirmasi usia 18+.");
+        return;
+      }
+    }
+
+    const supabase = getBrowserSupabase();
     if (!supabase) {
       toast.success(mode === "masuk" ? "Berhasil masuk (demo)." : "Akun demo berhasil dibuat.");
-      router.push("/beranda");
+      router.push(redirectTo);
+      return;
+    }
+
+    if (!requireCaptcha()) return;
+
+    setBusy(true);
+    try {
+      if (mode === "masuk") {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+          options: captchaToken ? { captchaToken } : undefined,
+        });
+        if (signInError) throw signInError;
+        toast.success("Berhasil masuk.");
+        router.replace(redirectTo);
+        router.refresh();
+      } else {
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: { full_name: fullName.trim(), accepted_tos: true },
+            emailRedirectTo: authCallbackUrl(redirectTo),
+            captchaToken: captchaToken ?? undefined,
+          },
+        });
+        if (signUpError) throw signUpError;
+        if (data.session) {
+          toast.success("Akun berhasil dibuat.");
+          router.replace(redirectTo);
+          router.refresh();
+        } else {
+          setNotice("Akun dibuat. Cek email untuk konfirmasi sebelum masuk.");
+          setMode("masuk");
+          setPassword("");
+          setConfirmPassword("");
+        }
+      }
+    } catch (submitError) {
+      setError(friendlyAuthError(submitError, mode));
+      resetCaptcha();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitReset(event: React.FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+    if (password.length < MIN_PASSWORD) {
+      setError(`Kata sandi minimal ${MIN_PASSWORD} karakter.`);
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Konfirmasi kata sandi belum sama.");
+      return;
+    }
+
+    const supabase = getBrowserSupabase();
+    if (!supabase) {
+      toast.success("Kata sandi diperbarui (demo).");
+      router.replace(redirectTo);
       return;
     }
 
     setBusy(true);
     try {
-      if (mode === "masuk") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-        toast.success("Berhasil masuk.");
-        router.push("/beranda");
-        router.refresh();
-      } else {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            data: { full_name: fullName, accepted_tos: true },
-            emailRedirectTo: authCallbackUrl("/beranda"),
-          },
-        });
-        if (error) throw error;
-        if (data.session) {
-          toast.success("Akun berhasil dibuat.");
-          router.push("/beranda");
-          router.refresh();
-        } else {
-          toast.success("Akun dibuat. Cek email untuk konfirmasi.");
-        }
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Gagal memproses akun.");
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) throw updateError;
+      toast.success("Kata sandi berhasil diperbarui.");
+      router.replace(redirectTo);
+      router.refresh();
+    } catch (updateFailure) {
+      setError(friendlyAuthError(updateFailure, "reset"));
     } finally {
       setBusy(false);
     }
   }
 
   async function sendMagicLink() {
+    setError(null);
+    setNotice(null);
+    if (!email) {
+      setError("Isi email terlebih dahulu.");
+      return;
+    }
+
     const supabase = getBrowserSupabase();
     if (!supabase) {
       toast.success("Magic link dikirim! Cek inbox atau folder spam (demo).");
       return;
     }
-    if (!email) {
-      toast.error("Isi email terlebih dahulu.");
-      return;
+    if (!requireCaptcha()) return;
+
+    setBusy(true);
+    try {
+      const { error: otpError } = await supabase.auth.signInWithOtp({
+        email,
+        options: {
+          emailRedirectTo: authCallbackUrl(redirectTo),
+          shouldCreateUser: false,
+          captchaToken: captchaToken ?? undefined,
+        },
+      });
+      if (otpError) {
+        const text = otpError.message.toLowerCase();
+        if (text.includes("rate limit") || text.includes("captcha") || text.includes("too many")) {
+          setError(friendlyAuthError(otpError, mode));
+        }
+      }
+      setNotice("Kalau email terdaftar, tautan masuk sudah dikirim. Cek inbox dan folder spam.");
+      resetCaptcha();
+    } catch (otpFailure) {
+      setError(friendlyAuthError(otpFailure, mode));
+      resetCaptcha();
+    } finally {
+      setBusy(false);
     }
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: authCallbackUrl("/beranda") },
-    });
-    if (error) toast.error(error.message);
-    else toast.success("Magic link dikirim! Cek inbox atau folder spam.");
   }
 
-  async function resetPassword() {
+  async function sendResetLink() {
+    setError(null);
+    setNotice(null);
+    if (!email) {
+      setError("Isi email terlebih dahulu.");
+      return;
+    }
+
     const supabase = getBrowserSupabase();
     if (!supabase) {
       toast.success("Tautan reset dikirim ke emailmu (demo).");
       return;
     }
-    if (!email) {
-      toast.error("Isi email terlebih dahulu.");
-      return;
+    if (!requireCaptcha()) return;
+
+    setBusy(true);
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: authCallbackUrl("/masuk?mode=reset"),
+        captchaToken: captchaToken ?? undefined,
+      });
+      if (resetError) {
+        const text = resetError.message.toLowerCase();
+        if (text.includes("rate limit") || text.includes("captcha") || text.includes("too many")) {
+          setError(friendlyAuthError(resetError, mode));
+        }
+      }
+      setNotice("Kalau email terdaftar, tautan reset sudah dikirim. Cek inbox dan folder spam.");
+      resetCaptcha();
+    } catch (resetFailure) {
+      setError(friendlyAuthError(resetFailure, mode));
+      resetCaptcha();
+    } finally {
+      setBusy(false);
     }
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: authCallbackUrl("/masuk"),
-    });
-    if (error) toast.error(error.message);
-    else toast.success("Tautan reset dikirim. Cek inbox atau folder spam.");
   }
 
   async function signInWithGoogle() {
+    setError(null);
+    setNotice(null);
     const supabase = getBrowserSupabase();
     if (!supabase) {
-      toast.info("Login Google akan tersedia di fase berikutnya.");
+      toast.info("Login Google akan tersedia setelah konfigurasi Supabase.");
       return;
     }
-    const { error } = await supabase.auth.signInWithOAuth({
+    setBusy(true);
+    const { error: oauthError } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: authCallbackUrl("/beranda") },
+      options: { redirectTo: authCallbackUrl(redirectTo) },
     });
-    if (error) toast.error(error.message);
+    if (oauthError) {
+      setError(friendlyAuthError(oauthError, mode));
+      setBusy(false);
+    }
   }
 
+  const isReset = mode === "reset";
+  const title = isReset
+    ? "Buat kata sandi baru"
+    : mode === "daftar"
+      ? "Gabung ke Siapsuruh"
+      : "Selamat datang kembali";
+  const subtitle = isReset
+    ? "Gunakan kata sandi baru yang kuat dan mudah kamu ingat."
+    : mode === "daftar"
+      ? "Buat akun dalam 30 detik, tanpa ribet."
+      : "Masuk untuk lanjut cari bantuan atau ambil tugas.";
+
   return (
-    <main className="page page--auth">
-      <Button
-        asChild
-        variant="ghost"
-        size="sm"
-        className="mb-12"
-        style={{ alignSelf: "flex-start" }}
-      >
-        <Link href="/">
-          <Icon name="arrow-left" /> Kembali
-        </Link>
-      </Button>
+    <main className="auth-screen">
+      <div className="auth-glow" aria-hidden="true" />
+      <div className="auth-inner">
+        <div className="auth-topbar">
+          <Link className="auth-back" href="/" aria-label="Kembali ke beranda">
+            <Icon name="arrow-left" />
+          </Link>
+          <span className="auth-pill">
+            <Icon name="shield-check" /> Aman & terenkripsi
+          </span>
+        </div>
 
-      <div className="auth-logo">
-        <span className="brand-mark">
-          <Icon name="handshake" />
-        </span>
-        <h1 className="auth-title">Selamat datang di Siapsuruh</h1>
-        <p className="auth-sub">Masuk atau buat akun cepat dalam 30 detik.</p>
-      </div>
+        <div className="auth-brand">
+          <div className="auth-brand-row">
+            <span className="brand-mark">
+              <Icon name="handshake" />
+            </span>
+            <span className="auth-wordmark">
+              <span>Siap</span>suruh
+            </span>
+          </div>
+          <h1 className="auth-title">{title}</h1>
+          <p className="auth-sub">{subtitle}</p>
+        </div>
 
-      <div className="segmented mb-20" role="tablist" aria-label="Pilih masuk atau daftar">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "masuk"}
-          className={mode === "masuk" ? "is-active" : ""}
-          onClick={() => setMode("masuk")}
-        >
-          Masuk
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "daftar"}
-          className={mode === "daftar" ? "is-active" : ""}
-          onClick={() => setMode("daftar")}
-        >
-          Daftar
-        </button>
-      </div>
-
-      {mode === "masuk" ? (
-        <section>
-          <div className="card card--pad stack-lg">
-            <Button
-              variant="outline"
-              className="btn--block"
-              onClick={signInWithGoogle}
-              disabled={busy}
+        <div className="auth-card">
+          {!isReset ? (
+            <div
+              className="segmented auth-segmented"
+              role="tablist"
+              aria-label="Pilih masuk atau daftar"
             >
-              <GoogleIcon />
-              Lanjutkan dengan Google
-            </Button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "masuk"}
+                className={mode === "masuk" ? "is-active" : ""}
+                onClick={() => changeMode("masuk")}
+              >
+                Masuk
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "daftar"}
+                className={mode === "daftar" ? "is-active" : ""}
+                onClick={() => changeMode("daftar")}
+              >
+                Daftar
+              </button>
+            </div>
+          ) : null}
 
-            <div className="divider-label">atau pakai email</div>
+          {error ? (
+            <div className="notice notice--danger auth-notice" role="alert">
+              <Icon name="warning" />
+              <span>{error}</span>
+            </div>
+          ) : null}
+          {notice ? (
+            <div className="notice notice--success auth-notice" role="status">
+              <Icon name="check-circle" />
+              <span>{notice}</span>
+            </div>
+          ) : null}
 
-            <form className="stack" onSubmit={submit}>
+          {isReset ? (
+            <form className="auth-form" onSubmit={submitReset}>
+              {resetSession === "missing" ? (
+                <div className="notice notice--warning" role="alert">
+                  <Icon name="info" />
+                  <span>
+                    Sesi reset tidak ditemukan atau sudah kedaluwarsa. Minta tautan baru dulu.
+                  </span>
+                </div>
+              ) : null}
+
+              <Field
+                label="Kata sandi baru"
+                hint={
+                  <>
+                    <Icon name="info" /> Minimal 8 karakter.
+                  </>
+                }
+              >
+                <PasswordInput
+                  id="new-password"
+                  value={password}
+                  onChange={setPassword}
+                  autoComplete="new-password"
+                  placeholder="Minimal 8 karakter"
+                  minLength={MIN_PASSWORD}
+                  show={showPassword}
+                  onToggle={() => setShowPassword((value) => !value)}
+                />
+              </Field>
+
+              <Field label="Ulangi kata sandi baru">
+                <PasswordInput
+                  id="confirm-new-password"
+                  value={confirmPassword}
+                  onChange={setConfirmPassword}
+                  autoComplete="new-password"
+                  placeholder="Ulangi kata sandi"
+                  minLength={MIN_PASSWORD}
+                  show={showConfirm}
+                  onToggle={() => setShowConfirm((value) => !value)}
+                />
+              </Field>
+
+              {turnstileKey ? (
+                <Turnstile key={captchaNonce} siteKey={turnstileKey} onToken={setCaptchaToken} />
+              ) : null}
+
+              <Button type="submit" size="lg" block disabled={busy || resetSession !== "ready"}>
+                {busy ? (
+                  <>
+                    <span className="spinner" /> Menyimpan…
+                  </>
+                ) : (
+                  "Simpan kata sandi"
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                block
+                onClick={() => changeMode("masuk")}
+                disabled={busy}
+              >
+                Kembali ke halaman masuk
+              </Button>
+            </form>
+          ) : mode === "masuk" ? (
+            <form className="auth-form" onSubmit={submit}>
+              <Button
+                type="button"
+                variant="outline"
+                className="btn--block auth-google"
+                onClick={signInWithGoogle}
+                disabled={busy}
+              >
+                <GoogleIcon />
+                Lanjutkan dengan Google
+              </Button>
+
+              <div className="divider-label">atau pakai email</div>
+
               <Field label="Email">
                 <Input
                   icon="mail"
                   id="email"
                   type="email"
+                  inputMode="email"
                   autoComplete="email"
                   placeholder="nama@email.com"
                   value={email}
@@ -199,92 +559,69 @@ export function MasukClient() {
                   required
                 />
               </Field>
-              <Field label="Kata sandi">
-                <div className="input-group">
-                  <Icon name="lock" />
-                  <input
-                    className="input"
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    placeholder="Minimal 8 karakter"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    required
-                  />
-                  <button
-                    type="button"
-                    className="icon-btn icon-btn--plain"
-                    style={{
-                      position: "absolute",
-                      right: 2,
-                      top: 2,
-                      width: 44,
-                      height: 44,
-                      border: 0,
-                    }}
-                    aria-label="Tampilkan kata sandi"
-                    onClick={() => setShowPassword((value) => !value)}
-                  >
-                    <Icon name="eye" />
-                  </button>
-                </div>
+
+              <Field
+                label={
+                  <span className="auth-label-row">
+                    <span>Kata sandi</span>
+                    <button
+                      type="button"
+                      className="auth-link"
+                      onClick={sendResetLink}
+                      disabled={busy}
+                    >
+                      Lupa kata sandi?
+                    </button>
+                  </span>
+                }
+              >
+                <PasswordInput
+                  id="password"
+                  value={password}
+                  onChange={setPassword}
+                  autoComplete="current-password"
+                  placeholder="Kata sandi kamu"
+                  show={showPassword}
+                  onToggle={() => setShowPassword((value) => !value)}
+                />
               </Field>
 
-              <div className="row--between">
-                <label className="check-row" style={{ padding: 0 }}>
-                  <input type="checkbox" /> Ingat saya
-                </label>
-                <button
-                  type="button"
-                  className="small strong"
-                  style={{
-                    color: "var(--primary-ink)",
-                    border: 0,
-                    background: "transparent",
-                    padding: 0,
-                  }}
-                  onClick={resetPassword}
-                >
-                  Lupa sandi?
-                </button>
-              </div>
-
-              <div
-                className="card card--subtle card--pad row--between"
-                style={{ boxShadow: "none" }}
-              >
-                <label className="check-row" style={{ padding: 0 }}>
-                  <input type="checkbox" defaultChecked /> Verifikasi kamu bukan robot
-                </label>
-                <Badge variant="outline">Turnstile</Badge>
-              </div>
+              {turnstileKey ? (
+                <Turnstile key={captchaNonce} siteKey={turnstileKey} onToken={setCaptchaToken} />
+              ) : null}
 
               <Button type="submit" size="lg" block disabled={busy}>
-                {busy ? "Memproses…" : "Masuk"}
+                {busy ? (
+                  <>
+                    <span className="spinner" /> Memproses…
+                  </>
+                ) : (
+                  "Masuk"
+                )}
               </Button>
-              <Button variant="ghost" block onClick={sendMagicLink} disabled={busy}>
-                <Icon name="mail" /> Kirim magic link ke email saya
-              </Button>
+
+              <p className="auth-alt">
+                Atau{" "}
+                <button type="button" className="auth-link" onClick={sendMagicLink} disabled={busy}>
+                  kirim magic link ke email
+                </button>
+              </p>
             </form>
-          </div>
-        </section>
-      ) : (
-        <section>
-          <div className="card card--pad stack-lg">
-            <Button
-              variant="outline"
-              className="btn--block"
-              onClick={signInWithGoogle}
-              disabled={busy}
-            >
-              <GoogleIcon />
-              Daftar dengan Google
-            </Button>
+          ) : (
+            <form className="auth-form" onSubmit={submit}>
+              <Button
+                type="button"
+                variant="outline"
+                className="btn--block auth-google"
+                onClick={signInWithGoogle}
+                disabled={busy}
+              >
+                <GoogleIcon />
+                Daftar dengan Google
+              </Button>
 
-            <div className="divider-label">atau pakai email</div>
+              <div className="divider-label">atau pakai email</div>
 
-            <form className="stack" onSubmit={submit}>
               <Field label="Nama lengkap">
                 <Input
                   icon="user"
@@ -297,11 +634,13 @@ export function MasukClient() {
                   required
                 />
               </Field>
+
               <Field label="Email">
                 <Input
                   icon="mail"
                   id="email2"
                   type="email"
+                  inputMode="email"
                   autoComplete="email"
                   placeholder="nama@email.com"
                   value={email}
@@ -309,72 +648,98 @@ export function MasukClient() {
                   required
                 />
               </Field>
+
               <Field
                 label="Kata sandi"
                 hint={
                   <>
-                    <Icon name="info" /> Gunakan kombinasi huruf dan angka.
+                    <Icon name="info" /> Minimal 8 karakter, campur huruf & angka.
                   </>
                 }
               >
-                <Input
-                  icon="lock"
+                <PasswordInput
                   id="password2"
-                  type="password"
+                  value={password}
+                  onChange={setPassword}
                   autoComplete="new-password"
                   placeholder="Minimal 8 karakter"
-                  minLength={8}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
+                  minLength={MIN_PASSWORD}
+                  show={showPassword}
+                  onToggle={() => setShowPassword((value) => !value)}
                 />
               </Field>
 
-              <div
-                className="card card--subtle card--pad row--between"
-                style={{ boxShadow: "none" }}
-              >
-                <label className="check-row" style={{ padding: 0 }}>
-                  <input type="checkbox" defaultChecked /> Verifikasi kamu bukan robot
-                </label>
-                <Badge variant="outline">Turnstile</Badge>
-              </div>
+              <Field label="Ulangi kata sandi">
+                <PasswordInput
+                  id="confirm-password"
+                  value={confirmPassword}
+                  onChange={setConfirmPassword}
+                  autoComplete="new-password"
+                  placeholder="Ulangi kata sandi"
+                  minLength={MIN_PASSWORD}
+                  show={showConfirm}
+                  onToggle={() => setShowConfirm((value) => !value)}
+                />
+              </Field>
 
-              <label className="check-row">
-                <input type="checkbox" required /> Saya menyetujui{" "}
-                <Link
-                  href="/kebijakan-privasi"
-                  style={{ color: "var(--primary-ink)", fontWeight: 600 }}
-                >
-                  Kebijakan Privasi
-                </Link>{" "}
-                dan{" "}
-                <Link href="/syarat" style={{ color: "var(--primary-ink)", fontWeight: 600 }}>
-                  Syarat Layanan
-                </Link>
-                .
+              {turnstileKey ? (
+                <Turnstile key={captchaNonce} siteKey={turnstileKey} onToken={setCaptchaToken} />
+              ) : null}
+
+              <label className="check-row auth-check">
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={(event) => setAgreed(event.target.checked)}
+                  required
+                />
+                <span>
+                  Saya menyetujui{" "}
+                  <Link href="/kebijakan-privasi" className="auth-inline-link">
+                    Kebijakan Privasi
+                  </Link>{" "}
+                  dan{" "}
+                  <Link href="/syarat" className="auth-inline-link">
+                    Syarat Layanan
+                  </Link>
+                  .
+                </span>
               </label>
-              <label className="check-row">
-                <input type="checkbox" required /> Saya berusia 18 tahun atau lebih.
+              <label className="check-row auth-check">
+                <input
+                  type="checkbox"
+                  checked={adult}
+                  onChange={(event) => setAdult(event.target.checked)}
+                  required
+                />
+                <span>Saya berusia 18 tahun atau lebih.</span>
               </label>
 
               <Button type="submit" size="lg" block disabled={busy}>
-                {busy ? "Memproses…" : "Buat Akun Siapsuruh"}
+                {busy ? (
+                  <>
+                    <span className="spinner" /> Membuat akun…
+                  </>
+                ) : (
+                  "Buat Akun Siapsuruh"
+                )}
               </Button>
+
+              <div className="notice notice--info">
+                <Icon name="shield" />
+                <span>
+                  Kami tidak pernah meminta kode OTP, PIN, atau akses rekening lewat chat.
+                </span>
+              </div>
             </form>
+          )}
+        </div>
 
-            <div className="notice notice--info">
-              <Icon name="info" />
-              <span>Kami tidak pernah meminta kode OTP, PIN, atau akses rekening lewat chat.</span>
-            </div>
-          </div>
-        </section>
-      )}
-
-      <p className="legal-links mt-20">
-        Dengan melanjutkan, kamu menyetujui <Link href="/syarat">Syarat Layanan</Link> dan{" "}
-        <Link href="/kebijakan-privasi">Kebijakan Privasi</Link>.
-      </p>
+        <p className="legal-links">
+          Dengan lanjut, kamu setuju <Link href="/syarat">Syarat</Link> &{" "}
+          <Link href="/kebijakan-privasi">Privasi</Link>.
+        </p>
+      </div>
     </main>
   );
 }
