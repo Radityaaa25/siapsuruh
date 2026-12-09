@@ -28,7 +28,6 @@ const BOTTOM: NavItem[] = [
   { href: "/peta", label: "Peta", icon: "map" },
   { href: "/tugas/baru", label: "Posting", icon: "plus", match: "/tugas/baru" },
   { href: "/tugasku", label: "Tugasku", icon: "clipboard" },
-  { href: "/dompet", label: "Dompet", icon: "wallet" },
   { href: "/profil", label: "Profil", icon: "user" },
 ];
 
