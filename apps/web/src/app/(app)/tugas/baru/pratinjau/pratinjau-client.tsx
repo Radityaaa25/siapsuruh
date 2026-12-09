@@ -1,0 +1,466 @@
+"use client";
+
+import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
+import type { AiPreview, CheckListItem } from "@siapsuruh/validators";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { useDemo } from "@/components/demo-provider";
+import { formatRupiah } from "@/lib/demo-data";
+
+const LOCATIONS = ["Dago", "Juanda", "Coblong", "Ciumbuleuit"];
+
+function midpoint(preview: AiPreview) {
+  const value = Math.round((preview.priceMin + preview.priceMax) / 2 / 5_000) * 5_000;
+  return Math.min(Math.max(value, preview.priceMin), preview.priceMax);
+}
+
+export function PratinjauClient() {
+  const { state, analyze, publishJob } = useDemo();
+  const router = useRouter();
+  const started = useRef(false);
+  const [title, setTitle] = useState("");
+  const [checklist, setChecklist] = useState<CheckListItem[]>([]);
+  const [price, setPrice] = useState(50_000);
+  const [locationIndex, setLocationIndex] = useState(0);
+  const [publishing, setPublishing] = useState(false);
+  const preview = state.draft.preview;
+  const loading = state.draft.loading;
+
+  useEffect(() => {
+    if (!preview && !loading && state.draft.text.trim().length >= 12 && !started.current) {
+      started.current = true;
+      void analyze(state.draft.text);
+    }
+  }, [preview, loading, state.draft.text, analyze]);
+
+  useEffect(() => {
+    if (!preview) return;
+    setTitle(preview.title);
+    setChecklist(
+      preview.checklist.map((item, index) => ({
+        id: item.id || `chk-${index}`,
+        label: item.label,
+      })),
+    );
+    setPrice(midpoint(preview));
+  }, [preview]);
+
+  async function publish() {
+    if (!preview) return;
+    if (title.trim().length < 4) {
+      toast.error("Judul tugas minimal 4 karakter.");
+      return;
+    }
+    const clean = checklist.filter((item) => item.label.trim().length >= 3);
+    if (clean.length < 2) {
+      toast.error("Checklist minimal 2 item yang jelas.");
+      return;
+    }
+    setPublishing(true);
+    const selected: AiPreview = {
+      ...preview,
+      title: title.trim(),
+      checklist: clean,
+      priceMin: price,
+      priceMax: price,
+    };
+    try {
+      const job = await publishJob(
+        selected,
+        state.draft.text,
+        `${LOCATIONS[locationIndex]}, Bandung`,
+      );
+      toast.success("Tugas berhasil tayang.");
+      router.push(`/tugas/${job.id}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Gagal menerbitkan tugas.");
+      setPublishing(false);
+    }
+  }
+
+  if (loading || (!preview && started.current)) {
+    return (
+      <>
+        <div className="topbar">
+          <div className="row gap-10">
+            <Link className="icon-btn" href="/tugas/baru" aria-label="Kembali">
+              <Icon name="arrow-left" />
+            </Link>
+            <div>
+              <div className="topbar-title" style={{ fontSize: 18 }}>
+                Pratinjau Tugas AI
+              </div>
+              <div className="topbar-sub">Periksa dan edit sebelum tayang</div>
+            </div>
+          </div>
+          <Badge variant="info" icon="sparkles">
+            AI
+          </Badge>
+        </div>
+        <Card className="card--pad-lg ai-loading">
+          <div className="ai-loading-head">
+            <Icon name="sparkles" /> AI sedang merapikan tugasmu…
+          </div>
+          <div>
+            <div className="skeleton skeleton-text" style={{ width: "30%" }} />
+            <div className="skeleton skeleton-title" style={{ width: "80%", height: 22 }} />
+            <div className="skeleton skeleton-text" style={{ width: "55%" }} />
+          </div>
+          <Card className="card--pad card--flat" style={{ borderColor: "var(--line)" }}>
+            <div className="skeleton skeleton-title" />
+            <div className="skeleton skeleton-text" />
+            <div className="skeleton skeleton-text" style={{ width: "85%" }} />
+            <div className="skeleton skeleton-text" style={{ width: "70%" }} />
+          </Card>
+          <div className="row gap-8 tiny">
+            <Icon name="shield-check" className="icon--sm" /> Memeriksa keamanan teks dan menyusun
+            checklist objektif…
+          </div>
+        </Card>
+      </>
+    );
+  }
+
+  if (!preview) {
+    return (
+      <>
+        <div className="topbar">
+          <div className="row gap-10">
+            <Link className="icon-btn" href="/tugas/baru" aria-label="Kembali">
+              <Icon name="arrow-left" />
+            </Link>
+            <div className="topbar-title" style={{ fontSize: 18 }}>
+              Pratinjau Tugas AI
+            </div>
+          </div>
+        </div>
+        <Card className="empty">
+          <div className="empty-icon">
+            <Icon name="sparkles" />
+          </div>
+          <h3>Belum ada pratinjau</h3>
+          <p>Tulis kebutuhanmu dulu agar AI bisa menyusun judul, checklist, dan harga wajar.</p>
+          <Button asChild className="mt-12">
+            <Link href="/tugas/baru">
+              <Icon name="plus" /> Tulis tugas
+            </Link>
+          </Button>
+        </Card>
+      </>
+    );
+  }
+
+  if (!preview.safety.ok) {
+    return (
+      <>
+        <div className="topbar">
+          <div className="row gap-10">
+            <Link className="icon-btn" href="/tugas/baru" aria-label="Kembali">
+              <Icon name="arrow-left" />
+            </Link>
+            <div className="topbar-title" style={{ fontSize: 18 }}>
+              Perlu Diubah
+            </div>
+          </div>
+        </div>
+        <Card className="card--pad">
+          <div className="empty">
+            <div
+              className="empty-icon"
+              style={{ background: "var(--danger-container)", color: "var(--danger)" }}
+            >
+              <Icon name="warning" />
+            </div>
+            <h3>Tugas belum bisa tayang</h3>
+            <p>{preview.safety.reason ?? "Teks belum lolos pemeriksaan keamanan."}</p>
+            <Button asChild className="mt-12">
+              <Link href="/tugas/baru">
+                <Icon name="edit" /> Ubah deskripsi
+              </Link>
+            </Button>
+          </div>
+        </Card>
+      </>
+    );
+  }
+
+  const points = Math.max(8, Math.round(price / 12_000));
+  const slugArea = LOCATIONS[locationIndex];
+  const canPublish = checklist.filter((item) => item.label.trim().length >= 3).length >= 2;
+
+  return (
+    <>
+      <div className="topbar">
+        <div className="row gap-10">
+          <Link className="icon-btn" href="/tugas/baru" aria-label="Kembali">
+            <Icon name="arrow-left" />
+          </Link>
+          <div>
+            <div className="topbar-title" style={{ fontSize: 18 }}>
+              Pratinjau Tugas AI
+            </div>
+            <div className="topbar-sub">Periksa dan edit sebelum tayang</div>
+          </div>
+        </div>
+        <Badge variant={preview.source === "groq" ? "primary" : "info"} icon="sparkles">
+          {preview.source === "groq" ? "AI Groq" : "AI lokal"}
+        </Badge>
+      </div>
+
+      {preview.source === "fallback" ? (
+        <div className="notice notice--info mb-16">
+          <Icon name="info" />
+          <span>
+            Groq belum aktif di lingkungan ini, jadi pratinjau dibuat dengan aturan lokal. Hasil
+            tetap bisa diedit.
+          </span>
+        </div>
+      ) : null}
+
+      <div className="grid-2">
+        <div className="stack-lg">
+          <Card className="card--pad">
+            <div className="row--between">
+              <Badge variant="primary" icon="sparkles">
+                Hasil rapikan AI
+              </Badge>
+              <span className="tiny">Bisa diubah</span>
+            </div>
+            <input
+              className="input mt-12"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              maxLength={80}
+              aria-label="Judul tugas"
+              style={{ fontSize: 20, fontWeight: 700, fontFamily: "var(--font-display)" }}
+            />
+            <p className="small muted mt-8">{state.draft.text}</p>
+            <div className="row gap-6 wrap mt-12">
+              <Badge variant="warning" icon="map-pin">
+                {preview.mode === "offline" ? "Offline" : "Online"}
+              </Badge>
+              <Badge variant="outline" icon="clock">
+                ± {preview.estimatedMinutes} menit
+              </Badge>
+              <Badge variant="outline" icon="users">
+                Tenaga:{" "}
+                {preview.estimatedMinutes > 90
+                  ? "Berat"
+                  : preview.estimatedMinutes > 40
+                    ? "Sedang"
+                    : "Ringan"}
+              </Badge>
+            </div>
+            <div className="row gap-6 tiny mt-12" style={{ color: "var(--success)" }}>
+              <Icon name="check-circle" className="icon--sm" /> Teks lolos pemeriksaan keamanan
+            </div>
+          </Card>
+
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>
+                Checklist selesai{" "}
+                <Badge variant="success">{checklist.length} item • objektif</Badge>
+              </h2>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  setChecklist((items) => [
+                    ...items,
+                    { id: `chk-${Date.now()}`, label: "Item baru" },
+                  ])
+                }
+              >
+                <Icon name="plus" /> Tambah
+              </Button>
+            </div>
+            <div className="stack-sm">
+              {checklist.map((item, index) => (
+                <div
+                  key={item.id}
+                  className="row gap-8 row--top"
+                  style={{
+                    padding: "10px 0",
+                    borderBottom:
+                      index === checklist.length - 1 ? undefined : "1px dashed var(--line)",
+                  }}
+                >
+                  <span className="checklist">
+                    <span className="check-box">
+                      <Icon name="check" />
+                    </span>
+                  </span>
+                  <input
+                    className="input grow"
+                    value={item.label}
+                    aria-label={`Checklist ${index + 1}`}
+                    onChange={(event) =>
+                      setChecklist((items) =>
+                        items.map((entry) =>
+                          entry.id === item.id ? { ...entry, label: event.target.value } : entry,
+                        ),
+                      )
+                    }
+                    style={{ border: 0, background: "transparent", padding: 0 }}
+                  />
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn--plain"
+                    style={{ width: 36, height: 36, color: "var(--danger)" }}
+                    onClick={() =>
+                      setChecklist((items) => items.filter((entry) => entry.id !== item.id))
+                    }
+                    aria-label="Hapus item"
+                  >
+                    <Icon name="trash" className="icon--sm" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>Pilih harga tugas</h2>
+              <span className="points-pill">
+                <Icon name="star-fill" /> +{points} poin
+              </span>
+            </div>
+            <p className="small muted">
+              Saran harga wajar:{" "}
+              <strong style={{ color: "var(--text)" }}>
+                {formatRupiah(preview.priceMin)} – {formatRupiah(preview.priceMax)}
+              </strong>
+            </p>
+            <div className="row gap-12 mt-12">
+              <Button
+                variant="outline"
+                className="btn--icon"
+                aria-label="Kurangi harga"
+                disabled={price <= preview.priceMin}
+                onClick={() => setPrice((value) => Math.max(preview.priceMin, value - 5_000))}
+              >
+                <Icon name="minus" />
+              </Button>
+              <div className="grow center">
+                <div
+                  className="detail-price"
+                  style={{ justifyContent: "center", background: "var(--subtle)" }}
+                >
+                  <div>
+                    <div className="dp-label" style={{ color: "var(--muted)" }}>
+                      Harga tugas
+                    </div>
+                    <div className="dp-value" style={{ color: "var(--text)" }}>
+                      {formatRupiah(price)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                className="btn--icon"
+                aria-label="Tambah harga"
+                disabled={price >= preview.priceMax}
+                onClick={() => setPrice((value) => Math.min(preview.priceMax, value + 5_000))}
+              >
+                <Icon name="plus" />
+              </Button>
+            </div>
+            <div className="notice notice--success mt-12">
+              <Icon name="check-circle" />
+              <span>
+                Harga berada dalam rentang wajar. Tugas dengan harga wajar lebih cepat diambil.
+              </span>
+            </div>
+          </Card>
+
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>Tentukan lokasi</h2>
+              <Badge variant="outline" icon="map-pin">
+                {slugArea}
+              </Badge>
+            </div>
+            <div className="map" style={{ minHeight: 240 }}>
+              <div className="map-pins">
+                <button
+                  type="button"
+                  className="map-pin map-pin--primary"
+                  style={{ left: "48%", top: "52%" }}
+                  onClick={() => {
+                    const next = (locationIndex + 1) % LOCATIONS.length;
+                    setLocationIndex(next);
+                    toast.info(`Lokasi diubah ke ${LOCATIONS[next]}.`);
+                  }}
+                >
+                  <Icon name="map-pin" className="icon--sm" /> {slugArea}
+                </button>
+              </div>
+              <div className="map-legend">
+                <Badge variant="outline" style={{ background: "#fff" }}>
+                  Klik pin untuk menyesuaikan
+                </Badge>
+              </div>
+            </div>
+            <div className="notice notice--neutral mt-12">
+              <Icon name="lock" />
+              <span>Alamat persis hanya dibuka untuk Pengerja terpilih setelah kesepakatan.</span>
+            </div>
+          </Card>
+        </div>
+
+        <aside className="stack-lg sticky-col">
+          <Card className="card--pad">
+            <h2 className="mb-12" style={{ fontSize: 15 }}>
+              Ringkasan
+            </h2>
+            <div className="row--between small">
+              <span className="muted">Imbalan</span>
+              <strong>{formatRupiah(price)}</strong>
+            </div>
+            <div className="divider" style={{ margin: "10px 0" }} />
+            <div className="row--between small">
+              <span className="muted">Poin Pengerja</span>
+              <strong style={{ color: "var(--tier-gold)" }}>+{points} poin</strong>
+            </div>
+            <div className="divider" style={{ margin: "10px 0" }} />
+            <div className="row--between small">
+              <span className="muted">Saldo kamu</span>
+              <strong>{formatRupiah(state.balance)}</strong>
+            </div>
+            <div className="notice notice--success mt-12" style={{ fontSize: 12.5 }}>
+              <Icon name="shield-check" />
+              <span>Dana baru dikunci setelah tugas diambil Pengerja.</span>
+            </div>
+          </Card>
+
+          <Button size="lg" block onClick={publish} disabled={publishing || !canPublish}>
+            <Icon name="bolt" /> {publishing ? "Menerbitkan…" : "Publish Tugas"}
+          </Button>
+          <p className="tiny center">Teks akan diperiksa ulang sebelum tayang.</p>
+          <Button asChild variant="ghost" size="sm" block>
+            <Link href="/tugas/baru">
+              <Icon name="edit" /> Kembali edit deskripsi
+            </Link>
+          </Button>
+        </aside>
+      </div>
+
+      <div className="bottom-bar">
+        <div className="row--between gap-12">
+          <div>
+            <div className="tiny muted">Total imbalan</div>
+            <div className="strong">{formatRupiah(price)}</div>
+          </div>
+          <Button onClick={publish} disabled={publishing || !canPublish}>
+            <Icon name="bolt" /> {publishing ? "Menerbitkan…" : "Publish"}
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+}

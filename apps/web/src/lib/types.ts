@@ -1,0 +1,103 @@
+import type { AiPreview, JobCategory, JobMode, JobStatus } from "@siapsuruh/validators";
+
+export type ChecklistItem = { id: string; label: string; done?: boolean };
+
+export type Job = {
+  id: string;
+  title: string;
+  description: string;
+  category: JobCategory;
+  mode: JobMode;
+  status: JobStatus;
+  price: number;
+  points: number;
+  distanceM: number;
+  location: string;
+  area: string;
+  postedAt: string;
+  duration: number;
+  skills: string[];
+  checklist: ChecklistItem[];
+  poster: { name: string; initials: string; rating: number; verified?: boolean };
+  role?: "solver" | "requester";
+  proofPhotos?: string[];
+  submittedAt?: string;
+  completedAt?: string;
+  dispute?: { reason: string; chronology: string; status: "review" | "resolved" };
+  review?: { rating: number; comment?: string };
+};
+
+export type Offer = {
+  id: string;
+  jobId: string;
+  amount: number;
+  message: string;
+  createdAt: string;
+  status: "pending" | "accepted" | "declined";
+};
+
+export type ChatMessage = {
+  id: string;
+  from: "me" | "them";
+  text: string;
+  time: string;
+};
+
+export type Notification = {
+  id: string;
+  title: string;
+  body: string;
+  time: string;
+  icon: string;
+  tone: "primary" | "success" | "warning" | "info" | "danger";
+  read: boolean;
+  href?: string;
+};
+
+export type LedgerEntry = {
+  id: string;
+  title: string;
+  detail: string;
+  amount: number;
+  time: string;
+  tone: "in" | "out" | "escrow" | "fee";
+  status?: string;
+};
+
+export type Profile = {
+  name: string;
+  initials: string;
+  area: string;
+  bio: string;
+  rating: number;
+  reviews: number;
+  completed: number;
+  level: "Bronze" | "Silver" | "Gold";
+  verified: boolean;
+  skills: string[];
+  completionRate: number;
+  pointsToNext: string;
+};
+
+export type DraftPreview = {
+  text: string;
+  preview: AiPreview | null;
+  loading: boolean;
+  error?: string;
+};
+
+export type DemoState = {
+  balance: number;
+  escrow: number;
+  points: number;
+  feed: Job[];
+  mine: Job[];
+  offers: Offer[];
+  chats: Record<string, ChatMessage[]>;
+  notifications: Notification[];
+  ledger: LedgerEntry[];
+  profile: Profile;
+  draft: DraftPreview;
+  lastPublishedId?: string;
+  checkIn?: { jobId: string; at: string; accuracy: number };
+};

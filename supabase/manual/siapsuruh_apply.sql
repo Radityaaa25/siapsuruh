@@ -1,0 +1,2320 @@
+-- ============================================================================
+-- Siapsuruh — paket SQL manual untuk Supabase SQL Editor
+-- Dibuat otomatis oleh scripts/build-supabase-bundle.mjs. Jangan diedit tangan.
+--
+-- Cara pakai:
+--   1. Aktifkan extension PostGIS dan pg_cron di Dashboard > Database > Extensions.
+--   2. Buka SQL Editor, tempel seluruh isi file ini, lalu Run sekali.
+--   3. Daftarkan akun lewat aplikasi, lalu jadikan admin dengan blok di bagian akhir.
+--
+-- Paket ini idempoten untuk tabel/fungsi, tetapi policy dan trigger diasumsikan
+-- dijalankan pada project baru. Jalankan sekali saja.
+-- ============================================================================
+
+begin;
+
+do $$
+begin
+  execute 'create extension if not exists pgcrypto';
+exception when others then
+  raise notice 'pgcrypto tidak aktif: %', sqlerrm;
+end $$;
+
+do $$
+begin
+  execute 'create extension if not exists postgis';
+exception when others then
+  raise notice 'postgis tidak aktif, aktifkan lewat Dashboard > Database > Extensions: %', sqlerrm;
+end $$;
+
+do $$
+begin
+  execute 'create extension if not exists pg_cron';
+exception when others then
+  raise notice 'pg_cron tidak aktif, aktifkan lewat Dashboard > Database > Extensions: %', sqlerrm;
+end $$;
+
+-- ============================================================================
+-- 20261206000100_schema.sql
+-- ============================================================================
+-- Siapsuruh v3.0 — core schema
+-- Money is stored in whole rupiah (BIGINT). Never use floats for money.
+
+
+
+
+create or replace function public.forbid_mutation()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  raise exception 'tabel append-only: operasi % ditolak', tg_op
+    using errcode = 'P0001';
+end;
+$$;
+
+-- Public identity (safe to expose to other authenticated users).
+create table if not exists public.user_profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  full_name text not null check (char_length(full_name) between 2 and 80),
+  avatar_url text,
+  bio text check (char_length(bio) <= 280),
+  avg_rating numeric(3,2),
+  rating_count int not null default 0,
+  completed_jobs int not null default 0,
+  level text not null default 'bronze' check (level in ('bronze','silver','gold')),
+  created_at timestamptz not null default now()
+);
+
+-- Private account state. Only RPCs may change these values.
+create table if not exists public.user_accounts (
+  user_id uuid primary key references public.user_profiles(id) on delete cascade,
+  wallet_balance_idr bigint not null default 0 check (wallet_balance_idr >= 0),
+  escrow_balance_idr bigint not null default 0 check (escrow_balance_idr >= 0),
+  reward_points int not null default 0 check (reward_points >= 0),
+  cancelled_jobs int not null default 0,
+  strike_count int not null default 0,
+  suspended_until timestamptz,
+  accepted_tos_at timestamptz,
+  is_system boolean not null default false
+);
+
+create table if not exists public.job_categories (
+  slug text primary key,
+  label text not null,
+  mode_hint text check (mode_hint in ('offline','online','both')),
+  price_floor_idr bigint not null default 15000
+);
+
+create table if not exists public.micro_jobs (
+  id uuid primary key default gen_random_uuid(),
+  requester_id uuid not null references public.user_profiles(id),
+  solver_id uuid references public.user_profiles(id),
+  title text not null check (char_length(title) <= 120),
+  raw_description text not null check (char_length(raw_description) <= 500),
+  job_mode text not null check (job_mode in ('offline','online')),
+  category text not null references public.job_categories(slug),
+  area_label text,
+  geom_public geography(point,4326),
+  geohash5 text,
+  price_idr bigint not null check (price_idr > 0),
+  agreed_price_idr bigint check (agreed_price_idr > 0),
+  reward_points_offer int not null default 10 check (reward_points_offer between 0 and 50),
+  ai_checklist jsonb not null default '[]'::jsonb,
+  checklist_state jsonb not null default '[]'::jsonb,
+  ai_meta jsonb,
+  status text not null default 'pending_review' check (status in (
+    'pending_review','needs_review','rejected','open','negotiating','funded',
+    'in_progress','submitted','completed','cancelled','expired','disputed')),
+  auto_accept boolean not null default true,
+  expires_at timestamptz not null,
+  funded_at timestamptz,
+  started_at timestamptz,
+  submitted_at timestamptz,
+  completed_at timestamptz,
+  cancelled_at timestamptz,
+  cancel_reason text,
+  revision_count int not null default 0 check (revision_count <= 1),
+  created_at timestamptz not null default now(),
+  constraint offline_needs_geom check (job_mode = 'online' or geom_public is not null)
+);
+
+create index if not exists idx_jobs_open_geo on public.micro_jobs using gist (geom_public) where status = 'open';
+create index if not exists idx_jobs_open_feed on public.micro_jobs (job_mode, created_at desc, id desc) where status = 'open';
+create index if not exists idx_jobs_requester on public.micro_jobs (requester_id, status);
+create index if not exists idx_jobs_solver on public.micro_jobs (solver_id, status) where solver_id is not null;
+create index if not exists idx_jobs_expiry on public.micro_jobs (expires_at) where status = 'open';
+create index if not exists idx_jobs_autorelease on public.micro_jobs (submitted_at) where status = 'submitted';
+
+-- Exact location lives separately so RLS can protect it row by row.
+create table if not exists public.job_locations_private (
+  job_id uuid primary key references public.micro_jobs(id) on delete cascade,
+  geom geography(point,4326) not null,
+  address_text text
+);
+
+create table if not exists public.job_offers (
+  id uuid primary key default gen_random_uuid(),
+  job_id uuid not null references public.micro_jobs(id) on delete cascade,
+  solver_id uuid not null references public.user_profiles(id),
+  offered_price_idr bigint not null check (offered_price_idr > 0),
+  message text check (char_length(message) <= 280),
+  status text not null default 'pending'
+    check (status in ('pending','accepted','rejected','countered','withdrawn')),
+  round int not null default 1 check (round between 1 and 3),
+  created_at timestamptz not null default now()
+);
+create unique index if not exists idx_offers_unique_round
+  on public.job_offers (job_id, solver_id, round);
+create index if not exists idx_offers_job on public.job_offers (job_id, status);
+
+create table if not exists public.job_proofs (
+  id uuid primary key default gen_random_uuid(),
+  job_id uuid not null references public.micro_jobs(id) on delete cascade,
+  uploader_id uuid not null references public.user_profiles(id),
+  kind text not null check (kind in ('photo','file','gps_checkin')),
+  storage_path text,
+  checkin_geom geography(point,4326),
+  accuracy_m numeric(8,2),
+  exif_meta jsonb,
+  checklist_state jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_proofs_job on public.job_proofs (job_id, created_at desc);
+
+create table if not exists public.job_messages (
+  id uuid primary key default gen_random_uuid(),
+  job_id uuid not null references public.micro_jobs(id) on delete cascade,
+  sender_id uuid not null references public.user_profiles(id),
+  body text check (char_length(body) <= 1000),
+  image_path text,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_messages_job on public.job_messages (job_id, created_at);
+
+create table if not exists public.job_reviews (
+  id uuid primary key default gen_random_uuid(),
+  job_id uuid not null references public.micro_jobs(id) on delete cascade,
+  reviewer_id uuid not null references public.user_profiles(id),
+  reviewee_id uuid not null references public.user_profiles(id),
+  rating int not null check (rating between 1 and 5),
+  comment text check (char_length(comment) <= 280),
+  revealed_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (job_id, reviewer_id)
+);
+create index if not exists idx_reviews_reviewee on public.job_reviews (reviewee_id, revealed_at);
+
+-- Append-only ledger. amount_idr > 0 means wallet in, < 0 wallet out.
+create table if not exists public.wallet_transactions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.user_profiles(id),
+  job_id uuid references public.micro_jobs(id),
+  tx_type text not null check (tx_type in ('topup','escrow_lock','escrow_refund',
+    'job_payout','platform_fee','cancel_compensation','point_redeem',
+    'withdrawal','dispute_adjustment')),
+  amount_idr bigint not null,
+  escrow_delta_idr bigint not null default 0,
+  points_delta int not null default 0,
+  balance_after_idr bigint not null,
+  escrow_after_idr bigint not null,
+  idempotency_key text not null unique,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_ledger_user on public.wallet_transactions (user_id, created_at desc);
+create index if not exists idx_ledger_job on public.wallet_transactions (job_id);
+
+create table if not exists public.reports (
+  id uuid primary key default gen_random_uuid(),
+  reporter_id uuid not null references public.user_profiles(id),
+  target_type text not null check (target_type in ('job','user','message')),
+  target_id uuid not null,
+  reason text not null,
+  detail text,
+  status text not null default 'open'
+    check (status in ('open','reviewing','actioned','dismissed')),
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_reports_status on public.reports (status, created_at desc);
+
+create table if not exists public.disputes (
+  id uuid primary key default gen_random_uuid(),
+  job_id uuid not null unique references public.micro_jobs(id),
+  opened_by uuid not null references public.user_profiles(id),
+  reason text not null,
+  resolution text check (resolution in ('release','refund','split')),
+  solver_share_pct int check (solver_share_pct between 0 and 100),
+  resolved_by uuid references public.user_profiles(id),
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+
+create table if not exists public.ai_audit_log (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.user_profiles(id),
+  job_id uuid references public.micro_jobs(id),
+  stage text not null check (stage in ('analyze','publish_recheck')),
+  input_hash text not null,
+  model text not null,
+  prompt_version text not null,
+  policy_version text not null,
+  decision text not null check (decision in ('ok','rejected','needs_review')),
+  injection_suspected boolean not null default false,
+  latency_ms int,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_ai_audit_job on public.ai_audit_log (job_id, created_at desc);
+
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.user_profiles(id) on delete cascade,
+  kind text not null,
+  payload jsonb not null default '{}'::jsonb,
+  read_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_notifications_user on public.notifications (user_id, created_at desc);
+
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.user_profiles(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.admin_roles (
+  user_id uuid primary key references public.user_profiles(id) on delete cascade,
+  role text not null check (role in ('moderator','admin')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.admin_audit_log (
+  id uuid primary key default gen_random_uuid(),
+  admin_id uuid not null references public.user_profiles(id),
+  action text not null,
+  target_type text,
+  target_id uuid,
+  before jsonb,
+  after jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_admin_audit_created on public.admin_audit_log (created_at desc);
+
+create table if not exists public.app_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+create or replace function public.touch_app_settings()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_app_settings_touch on public.app_settings;
+create trigger trg_app_settings_touch
+  before update on public.app_settings
+  for each row execute function public.touch_app_settings();
+
+drop trigger if exists trg_ledger_immutable on public.wallet_transactions;
+create trigger trg_ledger_immutable
+  before update or delete on public.wallet_transactions
+  for each row execute function public.forbid_mutation();
+
+drop trigger if exists trg_admin_audit_immutable on public.admin_audit_log;
+create trigger trg_admin_audit_immutable
+  before update or delete on public.admin_audit_log
+  for each row execute function public.forbid_mutation();
+
+-- Create profile + private account for every new auth user.
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_name text;
+begin
+  v_name := coalesce(
+    nullif(new.raw_user_meta_data->>'full_name', ''),
+    nullif(new.raw_user_meta_data->>'name', ''),
+    split_part(coalesce(new.email, 'pengguna'), '@', 1),
+    'Pengguna'
+  );
+  if char_length(v_name) < 2 then
+    v_name := 'Pengguna';
+  end if;
+
+  insert into public.user_profiles (id, full_name, avatar_url, bio)
+  values (
+    new.id,
+    left(v_name, 80),
+    new.raw_user_meta_data->>'avatar_url',
+    null
+  )
+  on conflict (id) do nothing;
+
+  insert into public.user_accounts (user_id, accepted_tos_at)
+  values (
+    new.id,
+    case when new.raw_user_meta_data->>'accepted_tos' = 'true' then now() else null end
+  )
+  on conflict (user_id) do nothing;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ============================================================================
+-- 20261206000200_rls.sql
+-- ============================================================================
+-- Siapsuruh v3.0 — RLS and explicit grants
+-- RLS is enabled on every public table. Clients only receive the privileges
+-- below; writes that move money or status go through RPCs.
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.admin_roles ar
+    where ar.user_id = (select auth.uid())
+      and coalesce((select auth.jwt() ->> 'aal'), 'aal1') = 'aal2'
+  );
+$$;
+
+create or replace function public.is_job_party(p_job_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    public.is_admin()
+    or exists (
+      select 1
+      from public.micro_jobs j
+      where j.id = p_job_id
+        and (j.requester_id = (select auth.uid()) or j.solver_id = (select auth.uid()))
+    );
+$$;
+
+revoke all on function public.is_admin() from public, anon;
+revoke all on function public.is_job_party(uuid) from public, anon;
+grant execute on function public.is_admin() to authenticated;
+grant execute on function public.is_job_party(uuid) to authenticated;
+
+revoke create on schema public from public, anon, authenticated;
+
+revoke all on table
+  public.user_profiles,
+  public.user_accounts,
+  public.job_categories,
+  public.micro_jobs,
+  public.job_locations_private,
+  public.job_offers,
+  public.job_proofs,
+  public.job_messages,
+  public.job_reviews,
+  public.wallet_transactions,
+  public.reports,
+  public.disputes,
+  public.ai_audit_log,
+  public.notifications,
+  public.push_subscriptions,
+  public.admin_roles,
+  public.admin_audit_log,
+  public.app_settings
+from anon, authenticated;
+
+grant select on public.job_categories to anon, authenticated;
+grant select on public.user_profiles to authenticated;
+grant update (full_name, avatar_url, bio) on public.user_profiles to authenticated;
+grant select on public.user_accounts to authenticated;
+grant select on public.micro_jobs to authenticated;
+grant select on public.job_locations_private to authenticated;
+grant select on public.job_offers to authenticated;
+grant select, insert on public.job_proofs to authenticated;
+grant select, insert on public.job_messages to authenticated;
+grant select, insert on public.job_reviews to authenticated;
+grant select on public.wallet_transactions to authenticated;
+grant select, insert on public.reports to authenticated;
+grant select on public.disputes to authenticated;
+grant select on public.ai_audit_log to authenticated;
+grant select on public.notifications to authenticated;
+grant update (read_at) on public.notifications to authenticated;
+grant select, insert, delete on public.push_subscriptions to authenticated;
+grant select on public.admin_roles to authenticated;
+grant select on public.admin_audit_log to authenticated;
+grant select on public.app_settings to authenticated;
+
+alter table public.user_profiles enable row level security;
+alter table public.user_accounts enable row level security;
+alter table public.job_categories enable row level security;
+alter table public.micro_jobs enable row level security;
+alter table public.job_locations_private enable row level security;
+alter table public.job_offers enable row level security;
+alter table public.job_proofs enable row level security;
+alter table public.job_messages enable row level security;
+alter table public.job_reviews enable row level security;
+alter table public.wallet_transactions enable row level security;
+alter table public.reports enable row level security;
+alter table public.disputes enable row level security;
+alter table public.ai_audit_log enable row level security;
+alter table public.notifications enable row level security;
+alter table public.push_subscriptions enable row level security;
+alter table public.admin_roles enable row level security;
+alter table public.admin_audit_log enable row level security;
+alter table public.app_settings enable row level security;
+
+-- Profiles
+drop policy if exists profiles_read on public.user_profiles;
+create policy profiles_read on public.user_profiles
+  for select to authenticated
+  using (true);
+
+drop policy if exists profiles_update_self on public.user_profiles;
+create policy profiles_update_self on public.user_profiles
+  for update to authenticated
+  using (id = (select auth.uid()))
+  with check (id = (select auth.uid()));
+
+-- Accounts
+drop policy if exists accounts_read_self on public.user_accounts;
+create policy accounts_read_self on public.user_accounts
+  for select to authenticated
+  using (user_id = (select auth.uid()) or public.is_admin());
+
+-- Categories
+drop policy if exists categories_read on public.job_categories;
+create policy categories_read on public.job_categories
+  for select to anon, authenticated
+  using (true);
+
+-- Jobs: open jobs are visible to everyone signed in; owners and solvers see
+-- their own jobs. Private coordinates live in another table.
+drop policy if exists jobs_read on public.micro_jobs;
+create policy jobs_read on public.micro_jobs
+  for select to authenticated
+  using (
+    status = 'open'
+    or requester_id = (select auth.uid())
+    or solver_id = (select auth.uid())
+    or public.is_admin()
+  );
+
+-- Exact location: requester always, solver only after the job is funded.
+drop policy if exists job_private_location_read on public.job_locations_private;
+create policy job_private_location_read on public.job_locations_private
+  for select to authenticated
+  using (
+    public.is_admin()
+    or exists (
+      select 1
+      from public.micro_jobs j
+      where j.id = job_id
+        and (
+          j.requester_id = (select auth.uid())
+          or (
+            j.solver_id = (select auth.uid())
+            and j.status in ('funded','in_progress','submitted','disputed','completed')
+          )
+        )
+    )
+  );
+
+-- Offers
+drop policy if exists offers_read on public.job_offers;
+create policy offers_read on public.job_offers
+  for select to authenticated
+  using (
+    public.is_admin()
+    or solver_id = (select auth.uid())
+    or exists (
+      select 1 from public.micro_jobs j
+      where j.id = job_id and j.requester_id = (select auth.uid())
+    )
+  );
+
+-- Proofs
+drop policy if exists proofs_read on public.job_proofs;
+create policy proofs_read on public.job_proofs
+  for select to authenticated
+  using (public.is_job_party(job_id));
+
+drop policy if exists proofs_insert_solver on public.job_proofs;
+create policy proofs_insert_solver on public.job_proofs
+  for insert to authenticated
+  with check (
+    uploader_id = (select auth.uid())
+    and exists (
+      select 1 from public.micro_jobs j
+      where j.id = job_id
+        and j.solver_id = (select auth.uid())
+        and j.status in ('in_progress','submitted')
+    )
+  );
+
+-- Chat
+drop policy if exists messages_read on public.job_messages;
+create policy messages_read on public.job_messages
+  for select to authenticated
+  using (public.is_job_party(job_id));
+
+drop policy if exists messages_insert_party on public.job_messages;
+create policy messages_insert_party on public.job_messages
+  for insert to authenticated
+  with check (
+    sender_id = (select auth.uid())
+    and exists (
+      select 1 from public.micro_jobs j
+      where j.id = job_id
+        and (j.requester_id = (select auth.uid()) or j.solver_id = (select auth.uid()))
+        and j.status in ('funded','in_progress','submitted','disputed')
+    )
+  );
+
+-- Reviews
+drop policy if exists reviews_read on public.job_reviews;
+create policy reviews_read on public.job_reviews
+  for select to authenticated
+  using (
+    public.is_admin()
+    or revealed_at is not null
+    or reviewer_id = (select auth.uid())
+    or reviewee_id = (select auth.uid())
+  );
+
+drop policy if exists reviews_insert_party on public.job_reviews;
+create policy reviews_insert_party on public.job_reviews
+  for insert to authenticated
+  with check (
+    reviewer_id = (select auth.uid())
+    and reviewer_id <> reviewee_id
+    and exists (
+      select 1 from public.micro_jobs j
+      where j.id = job_id
+        and j.status = 'completed'
+        and (j.requester_id = (select auth.uid()) or j.solver_id = (select auth.uid()))
+    )
+  );
+
+-- Ledger
+drop policy if exists ledger_read_self on public.wallet_transactions;
+create policy ledger_read_self on public.wallet_transactions
+  for select to authenticated
+  using (user_id = (select auth.uid()) or public.is_admin());
+
+-- Reports
+drop policy if exists reports_read on public.reports;
+create policy reports_read on public.reports
+  for select to authenticated
+  using (reporter_id = (select auth.uid()) or public.is_admin());
+
+drop policy if exists reports_insert_self on public.reports;
+create policy reports_insert_self on public.reports
+  for insert to authenticated
+  with check (reporter_id = (select auth.uid()));
+
+-- Disputes
+drop policy if exists disputes_read on public.disputes;
+create policy disputes_read on public.disputes
+  for select to authenticated
+  using (public.is_job_party(job_id));
+
+-- AI audit
+drop policy if exists ai_audit_admin_read on public.ai_audit_log;
+create policy ai_audit_admin_read on public.ai_audit_log
+  for select to authenticated
+  using (public.is_admin());
+
+-- Notifications
+drop policy if exists notifications_read_self on public.notifications;
+create policy notifications_read_self on public.notifications
+  for select to authenticated
+  using (user_id = (select auth.uid()));
+
+drop policy if exists notifications_update_self on public.notifications;
+create policy notifications_update_self on public.notifications
+  for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+-- Push subscriptions
+drop policy if exists push_subscriptions_self on public.push_subscriptions;
+create policy push_subscriptions_self on public.push_subscriptions
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+-- Admin
+drop policy if exists admin_roles_read on public.admin_roles;
+create policy admin_roles_read on public.admin_roles
+  for select to authenticated
+  using (user_id = (select auth.uid()) or public.is_admin());
+
+drop policy if exists admin_audit_read on public.admin_audit_log;
+create policy admin_audit_read on public.admin_audit_log
+  for select to authenticated
+  using (public.is_admin());
+
+-- Settings are readable by signed-in users so the client can hide disabled
+-- actions; only RPCs/admin may write.
+drop policy if exists app_settings_read on public.app_settings;
+create policy app_settings_read on public.app_settings
+  for select to authenticated
+  using (true);
+
+-- ============================================================================
+-- 20261206000300_rpc.sql
+-- ============================================================================
+-- Siapsuruh v3.0 — RPCs for job, escrow, wallet and moderation flows.
+-- All user-facing functions derive identity from auth.uid(). Internal_* helpers
+-- are only executable by service_role (the AI route handler).
+
+create or replace function public._setting_bool(p_key text, p_default boolean)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(((select value from public.app_settings where key = p_key) #>> '{}')::boolean, p_default);
+$$;
+
+create or replace function public._setting_int(p_key text, p_default bigint)
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(((select value from public.app_settings where key = p_key) #>> '{}')::bigint, p_default);
+$$;
+
+create or replace function public._notify(p_user_id uuid, p_kind text, p_payload jsonb)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  insert into public.notifications (user_id, kind, payload)
+  values (p_user_id, p_kind, p_payload);
+$$;
+
+create or replace function public._system_user_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select user_id from public.user_accounts where is_system order by user_id limit 1;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Feed
+-- ---------------------------------------------------------------------------
+
+create or replace function public.nearby_jobs(
+  p_lat double precision,
+  p_lng double precision,
+  p_radius_m integer default 2000,
+  p_category text default null,
+  p_cursor_distance_m double precision default null,
+  p_cursor_created_at timestamptz default null,
+  p_cursor_id uuid default null,
+  p_limit integer default 20
+)
+returns table (
+  id uuid,
+  title text,
+  category text,
+  job_mode text,
+  area_label text,
+  price_idr bigint,
+  reward_points_offer integer,
+  ai_checklist jsonb,
+  lat double precision,
+  lng double precision,
+  distance_m double precision,
+  created_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, public, extensions, pg_temp
+as $$
+declare
+  v_point geography;
+  v_limit integer := least(greatest(coalesce(p_limit, 20), 1), 50);
+begin
+  if (select auth.uid()) is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  if p_lat is null or p_lng is null or p_lat < -90 or p_lat > 90 or p_lng < -180 or p_lng > 180 then
+    raise exception 'JJ400 INVALID_LOCATION' using errcode = 'P0001';
+  end if;
+  if p_radius_m is null or p_radius_m < 100 or p_radius_m > 5000 then
+    raise exception 'JJ400 INVALID_RADIUS' using errcode = 'P0001';
+  end if;
+
+  v_point := st_setsrid(st_makepoint(p_lng, p_lat), 4326)::geography;
+
+  return query
+  select
+    j.id,
+    j.title,
+    j.category,
+    j.job_mode,
+    j.area_label,
+    j.price_idr,
+    j.reward_points_offer,
+    j.ai_checklist,
+    st_y(j.geom_public::geometry),
+    st_x(j.geom_public::geometry),
+    st_distance(j.geom_public, v_point),
+    j.created_at
+  from public.micro_jobs j
+  where j.status = 'open'
+    and j.job_mode = 'offline'
+    and j.geom_public is not null
+    and (p_category is null or j.category = p_category)
+    and st_dwithin(j.geom_public, v_point, p_radius_m)
+    and (
+      p_cursor_distance_m is null
+      or p_cursor_created_at is null
+      or p_cursor_id is null
+      or st_distance(j.geom_public, v_point) > p_cursor_distance_m
+      or (
+        st_distance(j.geom_public, v_point) = p_cursor_distance_m
+        and (
+          j.created_at < p_cursor_created_at
+          or (j.created_at = p_cursor_created_at and j.id < p_cursor_id)
+        )
+      )
+    )
+  order by 11 asc, j.created_at desc, j.id desc
+  limit v_limit;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Internal creation / publishing (server only)
+-- ---------------------------------------------------------------------------
+
+create or replace function public.internal_create_job(
+  p_requester_id uuid,
+  p_payload jsonb,
+  p_audit jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, public, extensions, pg_temp
+as $$
+declare
+  v_id uuid := gen_random_uuid();
+  v_mode text := p_payload->>'job_mode';
+  v_lat double precision := nullif(p_payload->>'lat', '')::double precision;
+  v_lng double precision := nullif(p_payload->>'lng', '')::double precision;
+  v_public geography;
+  v_private geography;
+  v_title text := nullif(p_payload->>'title', '');
+  v_description text := nullif(p_payload->>'description', '');
+  v_category text := nullif(p_payload->>'category', '');
+  v_price bigint := nullif(p_payload->>'price_idr', '')::bigint;
+  v_points integer := coalesce(nullif(p_payload->>'reward_points', '')::integer, 10);
+  v_checklist jsonb := coalesce(p_payload->'checklist', '[]'::jsonb);
+  v_expires timestamptz;
+begin
+  if v_mode not in ('offline','online') then
+    raise exception 'JJ400 INVALID_MODE' using errcode = 'P0001';
+  end if;
+  if v_title is null or char_length(v_title) > 120 then
+    raise exception 'JJ400 INVALID_TITLE' using errcode = 'P0001';
+  end if;
+  if v_description is null or char_length(v_description) > 500 then
+    raise exception 'JJ400 INVALID_DESCRIPTION' using errcode = 'P0001';
+  end if;
+  if not exists (select 1 from public.job_categories where slug = v_category) then
+    raise exception 'JJ400 INVALID_CATEGORY' using errcode = 'P0001';
+  end if;
+
+  if v_mode = 'offline' then
+    if v_lat is null or v_lng is null then
+      raise exception 'JJ400 LOCATION_REQUIRED' using errcode = 'P0001';
+    end if;
+    v_private := st_setsrid(st_makepoint(v_lng, v_lat), 4326)::geography;
+    v_public := st_project(v_private, 200 + random() * 100, radians(random() * 360));
+  end if;
+
+  v_expires := now() + case when v_mode = 'offline' then interval '6 hours' else interval '24 hours' end;
+
+  insert into public.micro_jobs (
+    id, requester_id, title, raw_description, job_mode, category, area_label,
+    geom_public, geohash5, price_idr, reward_points_offer, ai_checklist,
+    ai_meta, status, expires_at
+  ) values (
+    v_id, p_requester_id, left(v_title, 120), left(v_description, 500), v_mode,
+    v_category, nullif(p_payload->>'area_label', ''), v_public,
+    case when v_public is null then null else st_geohash(v_public::geometry, 5) end,
+    coalesce(v_price, 0), least(greatest(v_points, 0), 50), v_checklist,
+    coalesce(p_payload->'ai_meta', '{}'::jsonb), 'pending_review', v_expires
+  );
+
+  if v_mode = 'offline' then
+    insert into public.job_locations_private (job_id, geom, address_text)
+    values (v_id, v_private, nullif(p_payload->>'address_text', ''));
+  end if;
+
+  insert into public.ai_audit_log (
+    user_id, job_id, stage, input_hash, model, prompt_version, policy_version,
+    decision, injection_suspected, latency_ms
+  ) values (
+    p_requester_id, v_id, 'analyze',
+    coalesce(p_audit->>'input_hash', ''),
+    coalesce(p_audit->>'model', 'fallback'),
+    coalesce(p_audit->>'prompt_version', 'v3.0'),
+    coalesce(p_audit->>'policy_version', '2026-12-a'),
+    coalesce(nullif(p_audit->>'decision', ''), 'ok'),
+    coalesce((p_audit->>'injection_suspected')::boolean, false),
+    nullif(p_audit->>'latency_ms', '')::integer
+  );
+
+  return v_id;
+end;
+$$;
+
+create or replace function public.internal_publish_job(
+  p_job_id uuid,
+  p_final jsonb,
+  p_safety jsonb,
+  p_audit jsonb
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job public.micro_jobs%rowtype;
+  v_safe boolean := coalesce((p_safety->>'is_safe')::boolean, false);
+  v_manual boolean := coalesce((p_safety->>'needs_manual_review')::boolean, false);
+  v_injection boolean := coalesce((p_safety->>'injection_suspected')::boolean, false);
+  v_decision text;
+  v_status text;
+  v_balance bigint;
+begin
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.status not in ('pending_review','needs_review') then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  if not v_safe then
+    v_decision := 'rejected';
+    v_status := 'rejected';
+  elsif v_manual or v_injection then
+    v_decision := 'needs_review';
+    v_status := 'needs_review';
+  else
+    v_decision := 'ok';
+    v_status := 'open';
+  end if;
+
+  if v_status = 'open' then
+    select wallet_balance_idr into v_balance
+    from public.user_accounts where user_id = v_job.requester_id;
+    if v_balance is null or v_balance < v_job.price_idr then
+      raise exception 'JJ402 INSUFFICIENT_FUNDS' using errcode = 'P0001';
+    end if;
+  end if;
+
+  update public.micro_jobs
+  set
+    title = left(coalesce(nullif(p_final->>'title', ''), title), 120),
+    raw_description = left(coalesce(nullif(p_final->>'description', ''), raw_description), 500),
+    job_mode = coalesce(nullif(p_final->>'job_mode', ''), job_mode),
+    category = coalesce(nullif(p_final->>'category', ''), category),
+    price_idr = coalesce(nullif(p_final->>'price_idr', '')::bigint, price_idr),
+    reward_points_offer = coalesce(nullif(p_final->>'reward_points', '')::integer, reward_points_offer),
+    ai_checklist = coalesce(p_final->'checklist', ai_checklist),
+    status = v_status
+  where id = p_job_id;
+
+  insert into public.ai_audit_log (
+    user_id, job_id, stage, input_hash, model, prompt_version, policy_version,
+    decision, injection_suspected, latency_ms
+  ) values (
+    v_job.requester_id, p_job_id, 'publish_recheck',
+    coalesce(p_audit->>'input_hash', ''),
+    coalesce(p_audit->>'model', 'fallback'),
+    coalesce(p_audit->>'prompt_version', 'v3.0'),
+    coalesce(p_audit->>'policy_version', '2026-12-a'),
+    v_decision, v_injection,
+    nullif(p_audit->>'latency_ms', '')::integer
+  );
+
+  return v_status;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Escrow helpers
+-- ---------------------------------------------------------------------------
+
+create or replace function public._lock_escrow(
+  p_job_id uuid,
+  p_solver_id uuid,
+  p_requester_id uuid,
+  p_amount_idr bigint,
+  p_idem_key text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_wallet bigint;
+  v_escrow bigint;
+begin
+  if exists (select 1 from public.wallet_transactions where idempotency_key = p_idem_key) then
+    return;
+  end if;
+
+  update public.user_accounts
+  set wallet_balance_idr = wallet_balance_idr - p_amount_idr,
+      escrow_balance_idr = escrow_balance_idr + p_amount_idr
+  where user_id = p_requester_id
+    and wallet_balance_idr >= p_amount_idr
+  returning wallet_balance_idr, escrow_balance_idr into v_wallet, v_escrow;
+
+  if not found then
+    raise exception 'JJ402 INSUFFICIENT_FUNDS' using errcode = 'P0001';
+  end if;
+
+  insert into public.wallet_transactions (
+    user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    p_requester_id, p_job_id, 'escrow_lock', -p_amount_idr, p_amount_idr,
+    v_wallet, v_escrow, p_idem_key
+  );
+end;
+$$;
+
+create or replace function public._release_escrow(
+  p_job_id uuid,
+  p_idem_key text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_fee bigint;
+  v_payout bigint;
+  v_fee_pct bigint;
+  v_system uuid := public._system_user_id();
+  v_req_wallet bigint;
+  v_req_escrow bigint;
+  v_solver_wallet bigint;
+  v_solver_escrow bigint;
+  v_system_wallet bigint;
+begin
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.status = 'completed' then
+    return;
+  end if;
+  if v_job.status not in ('submitted','disputed') then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+  v_fee_pct := public._setting_int('platform_fee_pct', 0);
+  v_fee := (v_amount * v_fee_pct) / 100;
+  v_payout := v_amount - v_fee;
+
+  update public.user_accounts
+  set escrow_balance_idr = escrow_balance_idr - v_amount
+  where user_id = v_job.requester_id
+    and escrow_balance_idr >= v_amount
+  returning wallet_balance_idr, escrow_balance_idr into v_req_wallet, v_req_escrow;
+
+  if not found then
+    raise exception 'JJ409 ESCROW_MISMATCH' using errcode = 'P0001';
+  end if;
+
+  update public.user_accounts
+  set wallet_balance_idr = wallet_balance_idr + v_payout,
+      reward_points = reward_points + v_job.reward_points_offer
+  where user_id = v_job.solver_id
+  returning wallet_balance_idr, escrow_balance_idr into v_solver_wallet, v_solver_escrow;
+
+  if not found then
+    raise exception 'JJ409 SOLVER_MISSING' using errcode = 'P0001';
+  end if;
+
+  insert into public.wallet_transactions (
+    user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_job.requester_id, p_job_id, 'job_payout', 0, -v_amount,
+    v_req_wallet, v_req_escrow, p_idem_key || ':req'
+  ) on conflict (idempotency_key) do nothing;
+
+  insert into public.wallet_transactions (
+    user_id, job_id, tx_type, amount_idr, escrow_delta_idr, points_delta,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_job.solver_id, p_job_id, 'job_payout', v_payout, 0, v_job.reward_points_offer,
+    v_solver_wallet, v_solver_escrow, p_idem_key || ':solver'
+  ) on conflict (idempotency_key) do nothing;
+
+  if v_fee > 0 then
+    if v_system is null then
+      raise exception 'JJ500 SYSTEM_ACCOUNT_MISSING' using errcode = 'P0001';
+    end if;
+    update public.user_accounts
+    set wallet_balance_idr = wallet_balance_idr + v_fee
+    where user_id = v_system
+    returning wallet_balance_idr into v_system_wallet;
+
+    insert into public.wallet_transactions (
+      user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_system, p_job_id, 'platform_fee', v_fee, 0,
+      v_system_wallet, 0, p_idem_key || ':fee'
+    ) on conflict (idempotency_key) do nothing;
+  end if;
+
+  update public.micro_jobs
+  set status = 'completed', completed_at = now()
+  where id = p_job_id;
+
+  update public.user_profiles
+  set completed_jobs = completed_jobs + 1,
+      level = case
+        when coalesce((select reward_points from public.user_accounts where user_id = v_job.solver_id), 0) >= 1000
+          and coalesce(avg_rating, 0) >= 4.5 then 'gold'
+        when coalesce((select reward_points from public.user_accounts where user_id = v_job.solver_id), 0) >= 300
+          and completed_jobs + 1 >= 5 then 'silver'
+        else level
+      end
+  where id = v_job.solver_id;
+
+  perform public._notify(
+    v_job.solver_id,
+    'job_completed',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'payout_idr', v_payout)
+  );
+  perform public._notify(
+    v_job.requester_id,
+    'job_completed',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title)
+  );
+end;
+$$;
+
+create or replace function public._refund_escrow(
+  p_job_id uuid,
+  p_idem_key text,
+  p_compensation_idr bigint default 0
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_refund bigint;
+  v_comp bigint := greatest(coalesce(p_compensation_idr, 0), 0);
+  v_req_wallet bigint;
+  v_req_escrow bigint;
+  v_solver_wallet bigint;
+  v_solver_escrow bigint;
+begin
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.status not in ('funded','in_progress','submitted','disputed') then
+    return;
+  end if;
+
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+  v_comp := least(v_comp, v_amount);
+  v_refund := v_amount - v_comp;
+
+  update public.user_accounts
+  set escrow_balance_idr = escrow_balance_idr - v_amount,
+      wallet_balance_idr = wallet_balance_idr + v_refund
+  where user_id = v_job.requester_id
+    and escrow_balance_idr >= v_amount
+  returning wallet_balance_idr, escrow_balance_idr into v_req_wallet, v_req_escrow;
+
+  if not found then
+    raise exception 'JJ409 ESCROW_MISMATCH' using errcode = 'P0001';
+  end if;
+
+  insert into public.wallet_transactions (
+    user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_job.requester_id, p_job_id, 'escrow_refund', v_refund, -v_amount,
+    v_req_wallet, v_req_escrow, p_idem_key || ':refund'
+  ) on conflict (idempotency_key) do nothing;
+
+  if v_comp > 0 and v_job.solver_id is not null then
+    update public.user_accounts
+    set wallet_balance_idr = wallet_balance_idr + v_comp
+    where user_id = v_job.solver_id
+    returning wallet_balance_idr, escrow_balance_idr into v_solver_wallet, v_solver_escrow;
+
+    insert into public.wallet_transactions (
+      user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_job.solver_id, p_job_id, 'cancel_compensation', v_comp, 0,
+      v_solver_wallet, v_solver_escrow, p_idem_key || ':comp'
+    ) on conflict (idempotency_key) do nothing;
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Claim / negotiation
+-- ---------------------------------------------------------------------------
+
+create or replace function public.claim_job(
+  p_job_id uuid,
+  p_idem_key text default null
+)
+returns table (job_id uuid, status text, agreed_price_idr bigint)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_active int;
+  v_key text := coalesce(nullif(p_idem_key, ''), 'claim:' || p_job_id::text || ':' || coalesce((select auth.uid())::text, 'anon'));
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  if public._setting_bool('kill_claims', false) then
+    raise exception 'JJ503 CLAIMS_PAUSED' using errcode = 'P0001';
+  end if;
+
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+
+  if v_job.solver_id = v_uid and v_job.status in ('funded','in_progress','submitted','disputed','completed') then
+    return query select v_job.id, v_job.status, coalesce(v_job.agreed_price_idr, v_job.price_idr);
+    return;
+  end if;
+  if v_job.requester_id = v_uid then
+    raise exception 'JJ400 CANNOT_CLAIM_OWN_JOB' using errcode = 'P0001';
+  end if;
+  if v_job.status not in ('open','negotiating') then
+    raise exception 'JJ410 JOB_TAKEN' using errcode = 'P0001';
+  end if;
+
+  if exists (
+    select 1 from public.user_accounts
+    where user_id = v_uid and suspended_until is not null and suspended_until > now()
+  ) then
+    raise exception 'JJ403 ACCOUNT_SUSPENDED' using errcode = 'P0001';
+  end if;
+
+  select count(*) into v_active
+  from public.micro_jobs m
+  where m.solver_id = v_uid and m.status in ('funded','in_progress');
+  if v_active >= 2 then
+    raise exception 'JJ429 TOO_MANY_ACTIVE_JOBS' using errcode = 'P0001';
+  end if;
+
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+
+  update public.micro_jobs
+  set status = 'funded', solver_id = v_uid, agreed_price_idr = v_amount, funded_at = now()
+  where id = p_job_id;
+
+  perform public._lock_escrow(p_job_id, v_uid, v_job.requester_id, v_amount, v_key);
+
+  perform public._notify(
+    v_job.requester_id,
+    'job_claimed',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'solver_id', v_uid)
+  );
+  perform public._notify(
+    v_uid,
+    'job_funded',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'escrow_idr', v_amount)
+  );
+
+  return query select p_job_id, 'funded'::text, v_amount;
+end;
+$$;
+
+create or replace function public.submit_offer(
+  p_job_id uuid,
+  p_amount_idr bigint,
+  p_message text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+  v_existing uuid;
+  v_round int;
+  v_id uuid;
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.requester_id = v_uid then
+    raise exception 'JJ400 CANNOT_OFFER_OWN_JOB' using errcode = 'P0001';
+  end if;
+  if v_job.status not in ('open','negotiating') then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+  if p_amount_idr < (v_job.price_idr * 50) / 100 or p_amount_idr > (v_job.price_idr * 150) / 100 then
+    raise exception 'JJ400 OFFER_OUT_OF_RANGE' using errcode = 'P0001';
+  end if;
+
+  select id into v_existing
+  from public.job_offers
+  where job_id = p_job_id and solver_id = v_uid and status = 'pending'
+  order by created_at desc limit 1;
+  if v_existing is not null then
+    return v_existing;
+  end if;
+
+  select count(*) into v_round
+  from public.job_offers
+  where job_id = p_job_id and solver_id = v_uid;
+  if v_round >= 3 then
+    raise exception 'JJ409 OFFER_ROUNDS_EXCEEDED' using errcode = 'P0001';
+  end if;
+  v_round := v_round + 1;
+
+  insert into public.job_offers (job_id, solver_id, offered_price_idr, message, round)
+  values (p_job_id, v_uid, p_amount_idr, left(coalesce(p_message, ''), 280), v_round)
+  returning id into v_id;
+
+  update public.micro_jobs set status = 'negotiating' where id = p_job_id and status = 'open';
+
+  perform public._notify(
+    v_job.requester_id,
+    'offer_received',
+    jsonb_build_object('job_id', p_job_id, 'offer_id', v_id, 'amount_idr', p_amount_idr)
+  );
+
+  return v_id;
+end;
+$$;
+
+create or replace function public.respond_offer(
+  p_offer_id uuid,
+  p_accept boolean
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_offer public.job_offers%rowtype;
+  v_job public.micro_jobs%rowtype;
+  v_remaining int;
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+
+  select * into v_offer from public.job_offers where id = p_offer_id for update;
+  if not found then
+    raise exception 'JJ404 OFFER_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  select * into v_job from public.micro_jobs where id = v_offer.job_id for update;
+  if v_job.requester_id <> v_uid then
+    raise exception 'JJ403 NOT_JOB_OWNER' using errcode = 'P0001';
+  end if;
+  if v_offer.status <> 'pending' then
+    raise exception 'JJ409 OFFER_ALREADY_HANDLED' using errcode = 'P0001';
+  end if;
+  if v_job.status not in ('open','negotiating') then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  if p_accept then
+    update public.job_offers set status = 'accepted' where id = p_offer_id;
+    update public.job_offers set status = 'rejected'
+      where job_id = v_job.id and id <> p_offer_id and status = 'pending';
+
+    update public.micro_jobs
+    set status = 'funded', solver_id = v_offer.solver_id,
+        agreed_price_idr = v_offer.offered_price_idr, funded_at = now()
+    where id = v_job.id;
+
+    perform public._lock_escrow(
+      v_job.id, v_offer.solver_id, v_job.requester_id,
+      v_offer.offered_price_idr, 'offer:' || p_offer_id::text
+    );
+
+    perform public._notify(
+      v_offer.solver_id,
+      'offer_accepted',
+      jsonb_build_object('job_id', v_job.id, 'offer_id', p_offer_id)
+    );
+    return 'funded';
+  end if;
+
+  update public.job_offers set status = 'rejected' where id = p_offer_id;
+
+  select count(*) into v_remaining
+  from public.job_offers where job_id = v_job.id and status = 'pending';
+  if v_remaining = 0 then
+    update public.micro_jobs set status = 'open' where id = v_job.id;
+  end if;
+
+  perform public._notify(
+    v_offer.solver_id,
+    'offer_rejected',
+    jsonb_build_object('job_id', v_job.id, 'offer_id', p_offer_id)
+  );
+  return 'rejected';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Work lifecycle
+-- ---------------------------------------------------------------------------
+
+create or replace function public.start_job(
+  p_job_id uuid,
+  p_lat double precision default null,
+  p_lng double precision default null,
+  p_accuracy_m numeric default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = pg_catalog, public, extensions, pg_temp
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+  v_private public.job_locations_private%rowtype;
+  v_point geography;
+  v_radius bigint := public._setting_int('checkin_radius_m', 150);
+  v_max_accuracy bigint := public._setting_int('checkin_max_accuracy_m', 100);
+  v_distance double precision;
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.solver_id <> v_uid then
+    raise exception 'JJ403 NOT_SOLVER' using errcode = 'P0001';
+  end if;
+  if v_job.status = 'in_progress' or v_job.status = 'submitted' then
+    return v_job.status;
+  end if;
+  if v_job.status <> 'funded' then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  if v_job.job_mode = 'offline' then
+    if p_lat is null or p_lng is null or p_accuracy_m is null then
+      raise exception 'JJ400 CHECKIN_REQUIRED' using errcode = 'P0001';
+    end if;
+    if p_accuracy_m > v_max_accuracy then
+      raise exception 'JJ422 ACCURACY_TOO_LOW' using errcode = 'P0001';
+    end if;
+
+    select * into v_private from public.job_locations_private where job_id = p_job_id;
+    if not found then
+      raise exception 'JJ409 PRIVATE_LOCATION_MISSING' using errcode = 'P0001';
+    end if;
+
+    v_point := st_setsrid(st_makepoint(p_lng, p_lat), 4326)::geography;
+    v_distance := st_distance(v_point, v_private.geom);
+    if v_distance > v_radius then
+      raise exception 'JJ422 OUT_OF_RANGE' using errcode = 'P0001';
+    end if;
+
+    insert into public.job_proofs (
+      job_id, uploader_id, kind, checkin_geom, accuracy_m
+    ) values (
+      p_job_id, v_uid, 'gps_checkin', v_point, p_accuracy_m
+    );
+  end if;
+
+  update public.micro_jobs
+  set status = 'in_progress', started_at = now()
+  where id = p_job_id;
+
+  perform public._notify(
+    v_job.requester_id,
+    'job_started',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title)
+  );
+
+  return 'in_progress';
+end;
+$$;
+
+create or replace function public.submit_job(
+  p_job_id uuid,
+  p_checklist jsonb default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.solver_id <> v_uid then
+    raise exception 'JJ403 NOT_SOLVER' using errcode = 'P0001';
+  end if;
+  if v_job.status = 'submitted' then
+    return 'submitted';
+  end if;
+  if v_job.status <> 'in_progress' then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  if p_checklist is not null and exists (
+    select 1
+    from jsonb_array_elements(p_checklist) item
+    where not coalesce((item->>'done')::boolean, false)
+  ) then
+    raise exception 'JJ422 CHECKLIST_INCOMPLETE' using errcode = 'P0001';
+  end if;
+
+  if not exists (
+    select 1 from public.job_proofs
+    where job_id = p_job_id and kind in ('photo','file')
+  ) then
+    raise exception 'JJ422 PROOF_REQUIRED' using errcode = 'P0001';
+  end if;
+
+  update public.micro_jobs
+  set status = 'submitted',
+      submitted_at = now(),
+      checklist_state = coalesce(p_checklist, checklist_state)
+  where id = p_job_id;
+
+  perform public._notify(
+    v_job.requester_id,
+    'job_submitted',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title)
+  );
+
+  return 'submitted';
+end;
+$$;
+
+create or replace function public.request_revision(
+  p_job_id uuid,
+  p_note text
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  if p_note is null or char_length(trim(p_note)) < 3 then
+    raise exception 'JJ400 NOTE_REQUIRED' using errcode = 'P0001';
+  end if;
+
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.requester_id <> v_uid then
+    raise exception 'JJ403 NOT_JOB_OWNER' using errcode = 'P0001';
+  end if;
+  if v_job.status <> 'submitted' then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+  if v_job.revision_count >= 1 then
+    raise exception 'JJ409 REVISION_LIMIT' using errcode = 'P0001';
+  end if;
+
+  update public.micro_jobs
+  set status = 'in_progress', submitted_at = null, revision_count = revision_count + 1
+  where id = p_job_id;
+
+  perform public._notify(
+    v_job.solver_id,
+    'revision_requested',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'note', left(p_note, 280))
+  );
+
+  return 'in_progress';
+end;
+$$;
+
+create or replace function public.open_dispute(
+  p_job_id uuid,
+  p_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+  v_id uuid;
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.requester_id <> v_uid then
+    raise exception 'JJ403 NOT_JOB_OWNER' using errcode = 'P0001';
+  end if;
+  if v_job.status <> 'submitted' then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+  if v_job.submitted_at is not null and v_job.submitted_at < now() - interval '24 hours' then
+    raise exception 'JJ409 DISPUTE_WINDOW_CLOSED' using errcode = 'P0001';
+  end if;
+
+  insert into public.disputes (job_id, opened_by, reason)
+  values (p_job_id, v_uid, left(coalesce(p_reason, 'Lainnya'), 280))
+  returning id into v_id;
+
+  update public.micro_jobs set status = 'disputed' where id = p_job_id;
+
+  perform public._notify(
+    v_job.solver_id,
+    'dispute_opened',
+    jsonb_build_object('job_id', p_job_id, 'dispute_id', v_id)
+  );
+
+  return v_id;
+end;
+$$;
+
+create or replace function public.confirm_job(p_job_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.requester_id <> v_uid then
+    raise exception 'JJ403 NOT_JOB_OWNER' using errcode = 'P0001';
+  end if;
+  if v_job.status = 'completed' then
+    return 'completed';
+  end if;
+  if v_job.status <> 'submitted' then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  perform public._release_escrow(p_job_id, 'confirm:' || p_job_id::text);
+  return 'completed';
+end;
+$$;
+
+create or replace function public.cancel_job(
+  p_job_id uuid,
+  p_reason text default null,
+  p_idem_key text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_comp bigint;
+  v_key text := coalesce(nullif(p_idem_key, ''), 'cancel:' || p_job_id::text || ':' || coalesce((select auth.uid())::text, 'anon'));
+  v_status text;
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_uid <> v_job.requester_id
+     and (v_job.solver_id is null or v_uid <> v_job.solver_id) then
+    raise exception 'JJ403 NOT_JOB_PARTY' using errcode = 'P0001';
+  end if;
+  if v_job.status in ('cancelled','expired','completed') then
+    return v_job.status;
+  end if;
+
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+
+  if v_job.status in ('open','negotiating') then
+    if v_uid <> v_job.requester_id then
+      raise exception 'JJ403 NOT_JOB_OWNER' using errcode = 'P0001';
+    end if;
+    v_status := 'cancelled';
+  elsif v_job.status = 'funded' then
+    if v_uid = v_job.requester_id then
+      perform public._refund_escrow(p_job_id, v_key, 0);
+      v_status := 'cancelled';
+    else
+      perform public._refund_escrow(p_job_id, v_key, 0);
+      v_status := 'open';
+    end if;
+  elsif v_job.status = 'in_progress' then
+    if v_uid = v_job.requester_id then
+      v_comp := least((v_amount * 20) / 100, 15000);
+      perform public._refund_escrow(p_job_id, v_key, v_comp);
+      v_status := 'cancelled';
+      update public.user_accounts
+      set cancelled_jobs = cancelled_jobs + 1
+      where user_id = v_uid;
+    else
+      perform public._refund_escrow(p_job_id, v_key, 0);
+      v_status := 'open';
+      update public.user_accounts
+      set cancelled_jobs = cancelled_jobs + 1
+      where user_id = v_uid;
+    end if;
+  else
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  update public.micro_jobs
+  set status = v_status,
+      cancelled_at = case when v_status = 'cancelled' then now() else null end,
+      cancel_reason = case when v_status = 'cancelled' then left(coalesce(p_reason, 'Dibatalkan'), 280) else cancel_reason end,
+      solver_id = case when v_status = 'open' then null else solver_id end,
+      agreed_price_idr = case when v_status = 'open' then null else agreed_price_idr end,
+      funded_at = case when v_status = 'open' then null else funded_at end,
+      started_at = case when v_status = 'open' then null else started_at end
+  where id = p_job_id;
+
+  perform public._notify(
+    case when v_uid = v_job.requester_id then v_job.solver_id else v_job.requester_id end,
+    'job_cancelled',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'status', v_status)
+  );
+
+  return v_status;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Wallet
+-- ---------------------------------------------------------------------------
+
+create or replace function public.redeem_points(
+  p_points integer,
+  p_idem_key text default null
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_min integer := public._setting_int('min_redeem_points', 500)::integer;
+  v_value_per_point bigint := public._setting_int('point_value_idr', 10);
+  v_value bigint;
+  v_wallet bigint;
+  v_escrow bigint;
+  v_points int;
+  v_key text := coalesce(nullif(p_idem_key, ''), 'redeem:' || gen_random_uuid()::text);
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  if p_points is null or p_points < v_min or p_points % 100 <> 0 then
+    raise exception 'JJ400 INVALID_POINTS' using errcode = 'P0001';
+  end if;
+
+  update public.user_accounts
+  set reward_points = reward_points - p_points,
+      wallet_balance_idr = wallet_balance_idr + (p_points * v_value_per_point)
+  where user_id = v_uid and reward_points >= p_points
+  returning wallet_balance_idr, escrow_balance_idr, reward_points
+  into v_wallet, v_escrow, v_points;
+
+  if not found then
+    raise exception 'JJ402 INSUFFICIENT_POINTS' using errcode = 'P0001';
+  end if;
+
+  v_value := p_points * v_value_per_point;
+
+  insert into public.wallet_transactions (
+    user_id, tx_type, amount_idr, escrow_delta_idr, points_delta,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_uid, 'point_redeem', v_value, 0, -p_points,
+    v_wallet, v_escrow, v_key
+  );
+
+  perform public._notify(
+    v_uid,
+    'points_redeemed',
+    jsonb_build_object('points', p_points, 'value_idr', v_value)
+  );
+
+  return v_value;
+end;
+$$;
+
+create or replace function public.request_withdrawal(
+  p_amount_idr bigint,
+  p_idem_key text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_wallet bigint;
+  v_escrow bigint;
+  v_key text := coalesce(nullif(p_idem_key, ''), 'withdraw:' || gen_random_uuid()::text);
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  if public._setting_bool('kill_withdraw', false) then
+    raise exception 'JJ503 WITHDRAWALS_PAUSED' using errcode = 'P0001';
+  end if;
+  if p_amount_idr is null or p_amount_idr <= 0 then
+    raise exception 'JJ400 INVALID_AMOUNT' using errcode = 'P0001';
+  end if;
+
+  update public.user_accounts
+  set wallet_balance_idr = wallet_balance_idr - p_amount_idr
+  where user_id = v_uid and wallet_balance_idr >= p_amount_idr
+  returning wallet_balance_idr, escrow_balance_idr into v_wallet, v_escrow;
+
+  if not found then
+    raise exception 'JJ402 INSUFFICIENT_FUNDS' using errcode = 'P0001';
+  end if;
+
+  insert into public.wallet_transactions (
+    user_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_uid, 'withdrawal', -p_amount_idr, 0,
+    v_wallet, v_escrow, v_key
+  );
+
+  perform public._notify(
+    v_uid,
+    'withdrawal_requested',
+    jsonb_build_object('amount_idr', p_amount_idr)
+  );
+
+  return 'requested';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin dispute resolution
+-- ---------------------------------------------------------------------------
+
+create or replace function public.resolve_dispute(
+  p_dispute_id uuid,
+  p_resolution text,
+  p_solver_share_pct integer default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_admin uuid := (select auth.uid());
+  v_dispute public.disputes%rowtype;
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_solver_share bigint;
+  v_requester_share bigint;
+  v_req_wallet bigint;
+  v_req_escrow bigint;
+  v_solver_wallet bigint;
+  v_solver_escrow bigint;
+  v_before jsonb;
+  v_status text;
+begin
+  if not public.is_admin() then
+    raise exception 'JJ403 ADMIN_ONLY' using errcode = 'P0001';
+  end if;
+  if p_resolution not in ('release','refund','split') then
+    raise exception 'JJ400 INVALID_RESOLUTION' using errcode = 'P0001';
+  end if;
+
+  select * into v_dispute from public.disputes where id = p_dispute_id for update;
+  if not found then
+    raise exception 'JJ404 DISPUTE_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_dispute.resolved_at is not null then
+    raise exception 'JJ409 DISPUTE_ALREADY_RESOLVED' using errcode = 'P0001';
+  end if;
+  select * into v_job from public.micro_jobs where id = v_dispute.job_id for update;
+  v_before := to_jsonb(v_job);
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+
+  if p_resolution = 'release' then
+    perform public._release_escrow(v_job.id, 'dispute-release:' || p_dispute_id::text);
+    v_status := 'completed';
+  elsif p_resolution = 'refund' then
+    perform public._refund_escrow(v_job.id, 'dispute-refund:' || p_dispute_id::text, 0);
+    update public.micro_jobs set status = 'cancelled', cancelled_at = now() where id = v_job.id;
+    v_status := 'cancelled';
+  else
+    if p_solver_share_pct is null or p_solver_share_pct < 0 or p_solver_share_pct > 100 then
+      raise exception 'JJ400 INVALID_SPLIT' using errcode = 'P0001';
+    end if;
+    v_solver_share := (v_amount * p_solver_share_pct) / 100;
+    v_requester_share := v_amount - v_solver_share;
+
+    update public.user_accounts
+    set escrow_balance_idr = escrow_balance_idr - v_amount,
+        wallet_balance_idr = wallet_balance_idr + v_requester_share
+    where user_id = v_job.requester_id and escrow_balance_idr >= v_amount
+    returning wallet_balance_idr, escrow_balance_idr into v_req_wallet, v_req_escrow;
+
+    if not found then
+      raise exception 'JJ409 ESCROW_MISMATCH' using errcode = 'P0001';
+    end if;
+
+    update public.user_accounts
+    set wallet_balance_idr = wallet_balance_idr + v_solver_share
+    where user_id = v_job.solver_id
+    returning wallet_balance_idr, escrow_balance_idr into v_solver_wallet, v_solver_escrow;
+
+    insert into public.wallet_transactions (
+      user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_job.requester_id, v_job.id, 'dispute_adjustment', v_requester_share, -v_amount,
+      v_req_wallet, v_req_escrow, 'dispute-split:' || p_dispute_id::text || ':req'
+    ) on conflict (idempotency_key) do nothing;
+
+    insert into public.wallet_transactions (
+      user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_job.solver_id, v_job.id, 'dispute_adjustment', v_solver_share, 0,
+      v_solver_wallet, v_solver_escrow, 'dispute-split:' || p_dispute_id::text || ':solver'
+    ) on conflict (idempotency_key) do nothing;
+
+    update public.micro_jobs set status = 'completed', completed_at = now() where id = v_job.id;
+    v_status := 'completed';
+  end if;
+
+  update public.disputes
+  set resolution = p_resolution,
+      solver_share_pct = p_solver_share_pct,
+      resolved_by = v_admin,
+      resolved_at = now()
+  where id = p_dispute_id;
+
+  insert into public.admin_audit_log (admin_id, action, target_type, target_id, before, after)
+  values (
+    v_admin, 'resolve_dispute', 'dispute', p_dispute_id, v_before,
+    jsonb_build_object('resolution', p_resolution, 'solver_share_pct', p_solver_share_pct, 'status', v_status)
+  );
+
+  perform public._notify(
+    v_job.requester_id,
+    'dispute_resolved',
+    jsonb_build_object('job_id', v_job.id, 'resolution', p_resolution)
+  );
+  perform public._notify(
+    v_job.solver_id,
+    'dispute_resolved',
+    jsonb_build_object('job_id', v_job.id, 'resolution', p_resolution)
+  );
+
+  return v_status;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Grants
+-- ---------------------------------------------------------------------------
+
+revoke all on function public.nearby_jobs(double precision, double precision, integer, text, double precision, timestamptz, uuid, integer) from public, anon;
+revoke all on function public.claim_job(uuid, text) from public, anon;
+revoke all on function public.submit_offer(uuid, bigint, text) from public, anon;
+revoke all on function public.respond_offer(uuid, boolean) from public, anon;
+revoke all on function public.start_job(uuid, double precision, double precision, numeric) from public, anon;
+revoke all on function public.submit_job(uuid, jsonb) from public, anon;
+revoke all on function public.request_revision(uuid, text) from public, anon;
+revoke all on function public.open_dispute(uuid, text) from public, anon;
+revoke all on function public.confirm_job(uuid) from public, anon;
+revoke all on function public.cancel_job(uuid, text, text) from public, anon;
+revoke all on function public.redeem_points(integer, text) from public, anon;
+revoke all on function public.request_withdrawal(bigint, text) from public, anon;
+revoke all on function public.resolve_dispute(uuid, text, integer) from public, anon;
+
+grant execute on function public.nearby_jobs(double precision, double precision, integer, text, double precision, timestamptz, uuid, integer) to authenticated;
+grant execute on function public.claim_job(uuid, text) to authenticated;
+grant execute on function public.submit_offer(uuid, bigint, text) to authenticated;
+grant execute on function public.respond_offer(uuid, boolean) to authenticated;
+grant execute on function public.start_job(uuid, double precision, double precision, numeric) to authenticated;
+grant execute on function public.submit_job(uuid, jsonb) to authenticated;
+grant execute on function public.request_revision(uuid, text) to authenticated;
+grant execute on function public.open_dispute(uuid, text) to authenticated;
+grant execute on function public.confirm_job(uuid) to authenticated;
+grant execute on function public.cancel_job(uuid, text, text) to authenticated;
+grant execute on function public.redeem_points(integer, text) to authenticated;
+grant execute on function public.request_withdrawal(bigint, text) to authenticated;
+grant execute on function public.resolve_dispute(uuid, text, integer) to authenticated;
+
+revoke all on function public.internal_create_job(uuid, jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.internal_publish_job(uuid, jsonb, jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public._lock_escrow(uuid, uuid, uuid, bigint, text) from public, anon, authenticated;
+revoke all on function public._release_escrow(uuid, text) from public, anon, authenticated;
+revoke all on function public._refund_escrow(uuid, text, bigint) from public, anon, authenticated;
+revoke all on function public._notify(uuid, text, jsonb) from public, anon, authenticated;
+revoke all on function public._system_user_id() from public, anon, authenticated;
+
+grant execute on function public.internal_create_job(uuid, jsonb, jsonb) to service_role;
+grant execute on function public.internal_publish_job(uuid, jsonb, jsonb, jsonb) to service_role;
+
+-- ============================================================================
+-- 20261206000400_cron.sql
+-- ============================================================================
+-- Siapsuruh v3.0 — scheduled maintenance (pg_cron)
+-- Safe to apply when pg_cron is unavailable: schedules are only registered
+-- inside a guarded block.
+
+create or replace function public.expire_open_jobs()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_count integer;
+begin
+  update public.micro_jobs
+  set status = 'expired'
+  where status = 'open' and expires_at < now();
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
+create or replace function public.auto_release_submitted_jobs()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job record;
+  v_count integer := 0;
+begin
+  for v_job in
+    select id from public.micro_jobs
+    where status = 'submitted'
+      and submitted_at is not null
+      and submitted_at < now() - interval '24 hours'
+    for update skip locked
+  loop
+    perform public._release_escrow(v_job.id, 'auto-release:' || v_job.id::text);
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end;
+$$;
+
+create or replace function public.reveal_due_reviews()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_count integer;
+begin
+  update public.job_reviews
+  set revealed_at = now()
+  where revealed_at is null
+    and created_at < now() - interval '72 hours';
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
+-- Returns the number of accounts whose balances do not match the ledger.
+create or replace function public.reconcile_wallets()
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select count(*)::integer
+  from (
+    select a.user_id
+    from public.user_accounts a
+    left join public.wallet_transactions t on t.user_id = a.user_id
+    group by a.user_id, a.wallet_balance_idr, a.escrow_balance_idr
+    having a.wallet_balance_idr <> coalesce(sum(t.amount_idr), 0)
+        or a.escrow_balance_idr <> coalesce(sum(t.escrow_delta_idr), 0)
+  ) mismatch;
+$$;
+
+revoke all on function public.expire_open_jobs() from public, anon, authenticated;
+revoke all on function public.auto_release_submitted_jobs() from public, anon, authenticated;
+revoke all on function public.reveal_due_reviews() from public, anon, authenticated;
+revoke all on function public.reconcile_wallets() from public, anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('jj-expire-open-jobs', '*/5 * * * *', 'select public.expire_open_jobs();');
+    perform cron.schedule('jj-auto-release', '*/10 * * * *', 'select public.auto_release_submitted_jobs();');
+    perform cron.schedule('jj-reveal-reviews', '15 * * * *', 'select public.reveal_due_reviews();');
+    perform cron.schedule('jj-reconcile-wallets', '30 2 * * *', 'select public.reconcile_wallets();');
+  end if;
+end;
+$$;
+
+-- ============================================================================
+-- 20261206000500_realtime_storage.sql
+-- ============================================================================
+-- Siapsuruh v3.0 — Realtime channel and Storage policies.
+-- Guarded so the migration also applies to a plain Postgres instance.
+
+do $$
+begin
+  if exists (
+    select 1 from information_schema.tables
+    where table_schema = 'realtime' and table_name = 'messages'
+  ) then
+    execute 'drop policy if exists jj_realtime_read on realtime.messages';
+    execute $policy$
+      create policy jj_realtime_read on realtime.messages
+      for select to authenticated
+      using (
+        realtime.topic() = 'jobs:online'
+        or realtime.topic() like 'jobs:cell:%'
+        or realtime.topic() = 'user:' || (select auth.uid())::text
+        or (
+          realtime.topic() like 'job:%:chat'
+          and public.is_job_party(
+            nullif(split_part(realtime.topic(), ':', 2), '')::uuid
+          )
+        )
+      )
+    $policy$;
+
+    execute 'drop policy if exists jj_realtime_write on realtime.messages';
+    execute $policy$
+      create policy jj_realtime_write on realtime.messages
+      for insert to authenticated
+      with check (
+        realtime.topic() = 'jobs:online'
+        or realtime.topic() like 'jobs:cell:%'
+        or realtime.topic() = 'user:' || (select auth.uid())::text
+        or (
+          realtime.topic() like 'job:%:chat'
+          and public.is_job_party(
+            nullif(split_part(realtime.topic(), ':', 2), '')::uuid
+          )
+        )
+      )
+    $policy$;
+  end if;
+end;
+$$;
+
+do $$
+begin
+  if exists (select 1 from information_schema.schemata where schema_name = 'storage') then
+    insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    values (
+      'proofs', 'proofs', false, 26214400,
+      array['image/jpeg','image/png','image/webp','application/pdf','application/zip',
+            'application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'video/mp4','text/plain']
+    )
+    on conflict (id) do update
+    set public = false,
+        file_size_limit = excluded.file_size_limit,
+        allowed_mime_types = excluded.allowed_mime_types;
+
+    insert into storage.buckets (id, name, public)
+    values ('avatars', 'avatars', true)
+    on conflict (id) do update set public = true;
+
+    execute 'drop policy if exists jj_proofs_read on storage.objects';
+    execute $policy$
+      create policy jj_proofs_read on storage.objects
+      for select to authenticated
+      using (
+        bucket_id = 'proofs'
+        and public.is_job_party((storage.foldername(name))[1]::uuid)
+      )
+    $policy$;
+
+    execute 'drop policy if exists jj_proofs_insert on storage.objects';
+    execute $policy$
+      create policy jj_proofs_insert on storage.objects
+      for insert to authenticated
+      with check (
+        bucket_id = 'proofs'
+        and exists (
+          select 1 from public.micro_jobs j
+          where j.id = (storage.foldername(name))[1]::uuid
+            and j.solver_id = (select auth.uid())
+            and j.status in ('in_progress','submitted')
+        )
+      )
+    $policy$;
+
+    execute 'drop policy if exists jj_avatars_read on storage.objects';
+    execute $policy$
+      create policy jj_avatars_read on storage.objects
+      for select to public
+      using (bucket_id = 'avatars')
+    $policy$;
+
+    execute 'drop policy if exists jj_avatars_insert on storage.objects';
+    execute $policy$
+      create policy jj_avatars_insert on storage.objects
+      for insert to authenticated
+      with check (
+        bucket_id = 'avatars'
+        and (storage.foldername(name))[1] = (select auth.uid())::text
+      )
+    $policy$;
+  end if;
+end;
+$$;
+
+-- Siapsuruh v3.0 reference seed.
+-- No demo accounts are inserted here: create users through Supabase Auth so
+-- the on_auth_user_created trigger can provision their profile and account.
+
+insert into public.job_categories (slug, label, mode_hint, price_floor_idr) values
+  ('angkut-barang', 'Angkat Barang', 'offline', 20000),
+  ('antri-belanja', 'Antri & Belanja', 'offline', 15000),
+  ('desain', 'Desain', 'online', 30000),
+  ('kebersihan', 'Kebersihan', 'offline', 20000),
+  ('perbaikan', 'Perbaikan', 'offline', 25000),
+  ('kurir', 'Kurir', 'offline', 15000),
+  ('lainnya', 'Lainnya', 'both', 15000)
+on conflict (slug) do update
+set label = excluded.label,
+    mode_hint = excluded.mode_hint,
+    price_floor_idr = excluded.price_floor_idr;
+
+insert into public.app_settings (key, value) values
+  ('platform_fee_pct', '0'::jsonb),
+  ('topup_daily_cap_idr', '500000'::jsonb),
+  ('checkin_radius_m', '150'::jsonb),
+  ('checkin_max_accuracy_m', '100'::jsonb),
+  ('kill_claims', 'false'::jsonb),
+  ('kill_withdraw', 'false'::jsonb),
+  ('kill_ai', 'false'::jsonb),
+  ('point_value_idr', '10'::jsonb),
+  ('min_redeem_points', '500'::jsonb),
+  ('auto_release_hours', '24'::jsonb),
+  ('min_withdrawal_idr', '25000'::jsonb),
+  ('max_active_jobs_per_solver', '2'::jsonb)
+on conflict (key) do update
+set value = excluded.value,
+    updated_at = now();
+
+-- Promote an existing account to admin after it has signed up:
+-- insert into public.admin_roles (user_id, role)
+-- select id, 'admin' from auth.users where email = 'admin@example.com'
+-- on conflict (user_id) do update set role = excluded.role;
+
+commit;
+
+-- ============================================================================
+-- Bootstrap admin (jalankan terpisah SETELAH akun admin mendaftar lewat app):
+--
+-- insert into public.admin_roles (user_id, role)
+-- select id, 'admin' from auth.users where email = 'admin@example.com'
+-- on conflict (user_id) do update set role = excluded.role;
+--
+-- MFA aal2 tetap harus didaftarkan dari Dashboard > Authentication > Users.
+-- ============================================================================

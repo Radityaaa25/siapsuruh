@@ -1,0 +1,321 @@
+"use client";
+
+import { Avatar, Badge, Button, Card, Icon } from "@siapsuruh/ui";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { toast } from "sonner";
+import { useDemo } from "@/components/demo-provider";
+import { getBrowserSupabase } from "@/lib/supabase/browser";
+
+export function ProfilClient() {
+  const { state, resetDemo } = useDemo();
+  const router = useRouter();
+  const [largeText, setLargeText] = useState(false);
+  const [notifications, setNotifications] = useState(true);
+
+  async function signOut() {
+    const supabase = getBrowserSupabase();
+    if (supabase) {
+      await supabase.auth.signOut();
+      toast.success("Kamu sudah keluar.");
+    }
+    router.push("/masuk");
+    router.refresh();
+  }
+
+  return (
+    <>
+      <div className="topbar">
+        <div>
+          <div className="topbar-title">Profil &amp; Pengaturan</div>
+          <div className="topbar-sub">Reputasi dan preferensi akunmu</div>
+        </div>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Pengaturan"
+          onClick={() =>
+            document.getElementById("pengaturan")?.scrollIntoView({ behavior: "smooth" })
+          }
+        >
+          <Icon name="settings" />
+        </button>
+      </div>
+
+      <div className="grid-2">
+        <div className="stack-lg">
+          <Card className="card--pad">
+            <div className="profile-head">
+              <Avatar size="xl">{state.profile.initials}</Avatar>
+              <div className="profile-name">{state.profile.name}</div>
+              <div className="row gap-6 mt-4" style={{ justifyContent: "center" }}>
+                <Badge variant="silver" icon="star-fill">
+                  {state.profile.level}
+                </Badge>
+                <Badge variant="success" icon="check-circle">
+                  Terverifikasi
+                </Badge>
+              </div>
+              <p className="profile-bio">{state.profile.bio}</p>
+              <div
+                className="row gap-6 mt-12"
+                style={{ justifyContent: "center", flexWrap: "wrap" }}
+              >
+                {state.profile.skills.map((skill) => (
+                  <span className="skill-chip" key={skill}>
+                    {skill}
+                  </span>
+                ))}
+              </div>
+              <div className="row gap-6 mt-12 tiny" style={{ justifyContent: "center" }}>
+                <Icon name="map-pin" className="icon--sm" /> Area aktif: {state.profile.area}
+              </div>
+            </div>
+            <div className="divider" />
+            <div className="stat-grid">
+              <div className="stat">
+                <div className="stat-value">{state.profile.rating.toLocaleString("id-ID")}</div>
+                <div className="stat-label">Rating</div>
+              </div>
+              <div className="stat">
+                <div className="stat-value">{state.profile.reviews}</div>
+                <div className="stat-label">Ulasan</div>
+              </div>
+              <div className="stat">
+                <div className="stat-value">{state.profile.completed}</div>
+                <div className="stat-label">Tugas selesai</div>
+              </div>
+            </div>
+            <div className="divider" />
+            <div className="row--between small">
+              <span className="muted">Penyelesaian tugas</span>
+              <strong>{state.profile.completionRate}%</strong>
+            </div>
+            <div className="progress mt-8">
+              <span
+                style={{ width: `${state.profile.completionRate}%`, background: "var(--success)" }}
+              />
+            </div>
+            <div className="row--between small mt-12">
+              <span className="muted">Level berikutnya</span>
+              <strong style={{ color: "var(--tier-gold)" }}>Gold • 12 tugas lagi</strong>
+            </div>
+            <div className="progress mt-8">
+              <span style={{ width: "64%", background: "var(--gold)" }} />
+            </div>
+          </Card>
+
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>Ulasan terbaru</h2>
+              <Button variant="ghost" size="sm" onClick={() => toast.info("Semua ulasan dibuka.")}>
+                Lihat semua
+              </Button>
+            </div>
+            <div className="stack">
+              <div className="row gap-10 row--top">
+                <Avatar>PB</Avatar>
+                <div className="grow">
+                  <div className="row--between">
+                    <span className="strong" style={{ fontSize: 13.5 }}>
+                      Pak Budi
+                    </span>
+                    <span className="rating-inline">
+                      <Icon name="star-fill" /> 5,0
+                    </span>
+                  </div>
+                  <p className="small mt-4">
+                    “Datang tepat waktu dan sangat hati-hati mengangkat kulkas ke lantai 3. Terima
+                    kasih!”
+                  </p>
+                  <div className="tiny mt-4">2 hari lalu • Bantu angkat kulkas</div>
+                </div>
+              </div>
+              <div className="divider" style={{ margin: "4px 0" }} />
+              <div className="row gap-10 row--top">
+                <Avatar variant="gold">DN</Avatar>
+                <div className="grow">
+                  <div className="row--between">
+                    <span className="strong" style={{ fontSize: 13.5 }}>
+                      Dina
+                    </span>
+                    <span className="rating-inline">
+                      <Icon name="star-fill" /> 4,8
+                    </span>
+                  </div>
+                  <p className="small mt-4">
+                    “Desainnya rapi dan cepat revisi. Recommended buat UMKM.”
+                  </p>
+                  <div className="tiny mt-4">5 hari lalu • Desain poster</div>
+                </div>
+              </div>
+            </div>
+          </Card>
+        </div>
+
+        <aside className="stack-lg sticky-col">
+          <Card
+            className="card--pad-lg"
+            style={{
+              background: "linear-gradient(135deg,#12395a,#2f5f87)",
+              border: 0,
+              color: "#fff",
+            }}
+          >
+            <div className="row gap-12">
+              <span
+                style={{
+                  width: 46,
+                  height: 46,
+                  borderRadius: 13,
+                  background: "rgba(255,255,255,.16)",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <Icon name="install-mobile" />
+              </span>
+              <div className="grow">
+                <div className="strong" style={{ fontSize: 15 }}>
+                  Pasang aplikasi ke layar utama
+                </div>
+                <div style={{ fontSize: 12.5, opacity: 0.85 }}>
+                  Akses lebih cepat &amp; terima notifikasi.
+                </div>
+              </div>
+            </div>
+            <Button
+              block
+              className="mt-16"
+              style={{ background: "#fff", color: "var(--primary-ink)" }}
+              onClick={() => toast.info("Prompt pemasangan PWA dibuka (demo).")}
+            >
+              <Icon name="install-mobile" /> Pasang Siapsuruh
+            </Button>
+          </Card>
+
+          <Card className="card--pad" id="pengaturan">
+            <div className="card-head">
+              <h2>Pengaturan</h2>
+            </div>
+            <div className="setting-row">
+              <span className="s-ico">
+                <Icon name="language" />
+              </span>
+              <div className="grow">
+                <div className="s-title">Ukuran teks</div>
+                <div className="s-sub">Buat lebih mudah dibaca</div>
+              </div>
+              <div className="segmented" style={{ width: "auto" }}>
+                <button
+                  type="button"
+                  className={largeText ? "" : "is-active"}
+                  style={{ minHeight: 32, padding: "0 10px", fontSize: 12 }}
+                  onClick={() => {
+                    setLargeText(false);
+                    document.documentElement.classList.remove("text-lg-root");
+                  }}
+                >
+                  Normal
+                </button>
+                <button
+                  type="button"
+                  className={largeText ? "is-active" : ""}
+                  style={{ minHeight: 32, padding: "0 10px", fontSize: 12 }}
+                  onClick={() => {
+                    setLargeText(true);
+                    document.documentElement.classList.add("text-lg-root");
+                  }}
+                >
+                  Besar
+                </button>
+              </div>
+            </div>
+            <div className="setting-row">
+              <span className="s-ico">
+                <Icon name="bell" />
+              </span>
+              <div className="grow">
+                <div className="s-title">Notifikasi tugas terdekat</div>
+                <div className="s-sub">Push &amp; in-app</div>
+              </div>
+              <button
+                type="button"
+                className={`switch${notifications ? " is-on" : ""}`}
+                role="switch"
+                aria-label="Notifikasi tugas terdekat"
+                aria-checked={notifications}
+                onClick={() => {
+                  setNotifications((value) => !value);
+                  toast.success(notifications ? "Notifikasi dimatikan." : "Notifikasi diaktifkan.");
+                }}
+              />
+            </div>
+            <div className="setting-row">
+              <span className="s-ico">
+                <Icon name="lock" />
+              </span>
+              <div className="grow">
+                <div className="s-title">Privasi &amp; keamanan</div>
+                <div className="s-sub">Sesi, perangkat, data</div>
+              </div>
+              <Icon name="chevron-right" className="icon--sm" />
+            </div>
+            <div className="setting-row">
+              <span className="s-ico">
+                <Icon name="help" />
+              </span>
+              <div className="grow">
+                <div className="s-title">Pusat bantuan</div>
+                <div className="s-sub">Panduan &amp; kontak</div>
+              </div>
+              <Icon name="chevron-right" className="icon--sm" />
+            </div>
+            <div className="setting-row">
+              <span className="s-ico">
+                <Icon name="scale" />
+              </span>
+              <div className="grow">
+                <div className="s-title">Syarat &amp; kebijakan</div>
+                <div className="s-sub">Privasi dan layanan</div>
+              </div>
+              <Button asChild variant="ghost" size="sm">
+                <Link href="/syarat">Buka</Link>
+              </Button>
+            </div>
+            <div className="setting-row">
+              <span className="s-ico">
+                <Icon name="refresh" />
+              </span>
+              <div className="grow">
+                <div className="s-title">Reset data demo</div>
+                <div className="s-sub">Kembalikan saldo, tugas, dan riwayat awal</div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  resetDemo();
+                  toast.success("Data demo direset.");
+                }}
+              >
+                Reset
+              </Button>
+            </div>
+          </Card>
+
+          <Button
+            variant="outline"
+            block
+            style={{ color: "var(--danger)", borderColor: "#fecaca" }}
+            onClick={signOut}
+          >
+            <Icon name="logout" /> Keluar Akun
+          </Button>
+          <p className="tiny center">Siapsuruh v3.1 • Web PWA</p>
+        </aside>
+      </div>
+    </>
+  );
+}

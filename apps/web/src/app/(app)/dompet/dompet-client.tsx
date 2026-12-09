@@ -1,0 +1,226 @@
+"use client";
+
+import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
+import { toast } from "sonner";
+import { useDemo } from "@/components/demo-provider";
+import { formatRupiah } from "@/lib/demo-data";
+
+const TX_ICON: Record<string, string> = {
+  in: "arrow-right",
+  out: "arrow-right",
+  escrow: "lock",
+  fee: "payments",
+};
+
+export function DompetClient() {
+  const { state, topup, redeem } = useDemo();
+
+  function handleRedeem() {
+    if (state.points < 500) {
+      toast.info(`Kurang ${500 - state.points} poin lagi untuk menukar 500 poin.`);
+      return;
+    }
+    redeem(500);
+    toast.success("500 poin ditukar menjadi Rp5.000 saldo.");
+  }
+
+  return (
+    <>
+      <div className="topbar">
+        <div>
+          <div className="topbar-title">Dompet &amp; Poin</div>
+          <div className="topbar-sub">Saldo, poin, dan riwayat transaksi</div>
+        </div>
+        <Badge variant="info" icon="bolt">
+          Mode Simulasi
+        </Badge>
+      </div>
+
+      <div className="grid-2">
+        <div className="stack-lg">
+          <div className="balance-hero">
+            <div className="balance-label">
+              <Icon name="wallet" /> Saldo tersedia
+            </div>
+            <div className="balance-amount">{formatRupiah(state.balance)}</div>
+            <div className="balance-escrow">
+              <Icon name="lock" /> Dalam escrow: {formatRupiah(state.escrow)}
+            </div>
+            <div className="row gap-8 mt-16">
+              <Button
+                variant="white"
+                size="sm"
+                onClick={() => {
+                  topup(50_000);
+                  toast.success("Top up demo Rp50.000 berhasil.");
+                }}
+              >
+                <Icon name="plus" /> Top-up Demo
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  toast.info("Penarikan memerlukan autentikasi ulang ≤ 10 menit. (demo)")
+                }
+              >
+                <Icon name="arrow-right" /> Tarik Saldo
+              </Button>
+            </div>
+          </div>
+
+          <div className="points-hero">
+            <div className="row--between">
+              <div>
+                <div
+                  className="row gap-6"
+                  style={{ fontSize: 12.5, fontWeight: 600, opacity: 0.8 }}
+                >
+                  <Icon name="star-fill" className="icon--sm" /> Total poin kamu
+                </div>
+                <div className="points-big">
+                  {state.points}{" "}
+                  <span
+                    style={{
+                      fontSize: 14,
+                      fontWeight: 600,
+                      color: "var(--on-secondary-container)",
+                    }}
+                  >
+                    poin
+                  </span>
+                </div>
+              </div>
+              <Button variant="gold" size="sm" onClick={handleRedeem}>
+                <Icon name="star-fill" /> Tukar Poin
+              </Button>
+            </div>
+            <p className="tiny mt-8" style={{ color: "var(--on-secondary-container)" }}>
+              100 poin = Rp1.000, minimal tukar 500 poin.{" "}
+              <strong>
+                {state.points >= 500 ? "Siap ditukar." : `Kurang ${500 - state.points} poin lagi.`}
+              </strong>
+            </p>
+
+            <div className="tier-track mt-16">
+              <div className="tier-node is-done">
+                <span className="tier-dot">
+                  <Icon name="check" className="icon--sm" />
+                </span>
+                <span>Bronze</span>
+              </div>
+              <div className="tier-node is-current">
+                <span className="tier-dot">
+                  <Icon name="star-fill" className="icon--sm" />
+                </span>
+                <span>Silver</span>
+              </div>
+              <div className="tier-node">
+                <span className="tier-dot">
+                  <Icon name="star-fill" className="icon--sm" />
+                </span>
+                <span>Gold</span>
+              </div>
+            </div>
+            <p className="tiny center" style={{ color: "var(--on-secondary-container)" }}>
+              12 tugas lagi menuju level Gold
+            </p>
+          </div>
+
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>Riwayat transaksi</h2>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => toast.info("Filter riwayat dibuka.")}
+              >
+                <Icon name="filter" /> Filter
+              </Button>
+            </div>
+            <div>
+              {state.ledger.map((entry) => (
+                <div className="tx-row" key={entry.id}>
+                  <span className={`tx-ico tx-ico--${entry.tone}`}>
+                    <Icon name={TX_ICON[entry.tone] ?? "payments"} />
+                  </span>
+                  <div className="grow">
+                    <div className="tx-title">{entry.title}</div>
+                    <div className="tx-sub">{entry.detail}</div>
+                  </div>
+                  <div className="right">
+                    <div className={`tx-amount tx-amount--${entry.tone === "in" ? "in" : "out"}`}>
+                      {entry.amount > 0 ? "+" : "−"}
+                      {formatRupiah(Math.abs(entry.amount))}
+                    </div>
+                    <div className="tx-balance">{entry.status ?? entry.time}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              block
+              className="mt-8"
+              onClick={() => toast.info("Memuat transaksi lebih lama…")}
+            >
+              Lihat semua transaksi
+            </Button>
+          </Card>
+        </div>
+
+        <aside className="stack sticky-col">
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>Cara kerja saldo</h2>
+              <Badge variant="success" icon="shield-check">
+                Escrow
+              </Badge>
+            </div>
+            <div className="stack-sm">
+              <div className="row gap-10">
+                <Badge variant="info">1</Badge>
+                <span className="small">Dana Peminta dikunci saat tugas diambil Pengerja.</span>
+              </div>
+              <div className="row gap-10">
+                <Badge variant="info">2</Badge>
+                <span className="small">Dana tetap aman sampai Peminta konfirmasi selesai.</span>
+              </div>
+              <div className="row gap-10">
+                <Badge variant="info">3</Badge>
+                <span className="small">Upah cair + poin masuk dalam satu transaksi.</span>
+              </div>
+            </div>
+          </Card>
+
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>Tukar poin</h2>
+              <Badge variant="gold">1 poin = Rp10</Badge>
+            </div>
+            <p className="tiny">Poin didapat dari setiap tugas selesai. Minimal tukar 500 poin.</p>
+            <div className="row--between mt-12">
+              <span className="small muted">Poin kamu</span>
+              <strong>{state.points} poin</strong>
+            </div>
+            <div className="row--between mt-4">
+              <span className="small muted">Nilai tukar</span>
+              <strong>{formatRupiah(state.points * 10)}</strong>
+            </div>
+            <Button variant="gold" block className="mt-12" onClick={handleRedeem}>
+              <Icon name="star-fill" /> Tukar Poin
+            </Button>
+          </Card>
+
+          <div className="notice notice--neutral">
+            <Icon name="info" />
+            <span>
+              Top-up asli akan tersedia lewat mitra pembayaran berlisensi setelah fase produksi.
+            </span>
+          </div>
+        </aside>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,25 @@
+{
+  "name": "Siapsuruh",
+  "short_name": "Siapsuruh",
+  "description": "Marketplace micro-job: tulis kebutuhan, AI rapikan, dana aman di escrow.",
+  "start_url": "/beranda",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6fafc",
+  "theme_color": "#78a4cb",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

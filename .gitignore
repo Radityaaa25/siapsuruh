@@ -1,0 +1,19 @@
+node_modules/
+.next/
+.turbo/
+dist/
+coverage/
+.vercel/
+
+.env
+.env.*
+!.env.example
+
+*.tsbuildinfo
+
+# Internal docs — jangan dipublish
+PRD_*.docx
+
+.DS_Store
+*.log
+supabase/.temp/

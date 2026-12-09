@@ -1,0 +1,436 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const db = new PGlite();
+
+const prelude = `
+create role anon nologin;
+create role authenticated nologin;
+create role service_role nologin bypassrls;
+create schema if not exists auth;
+create schema if not exists storage;
+create schema if not exists realtime;
+create schema if not exists cron;
+
+create table auth.users (
+  id uuid primary key default gen_random_uuid(),
+  email text,
+  raw_user_meta_data jsonb not null default '{}'::jsonb,
+  raw_app_meta_data jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create or replace function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('jj.uid', true), '')::uuid $$;
+create or replace function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('jj.jwt', true), '')::jsonb, '{}'::jsonb) $$;
+
+create domain geography as text;
+create domain geometry as text;
+create or replace function st_makepoint(double precision, double precision) returns text language sql immutable as $$ select 'POINT(' || $1 || ' ' || $2 || ')' $$;
+create or replace function st_setsrid(anyelement, integer) returns text language sql immutable as $$ select $1::text $$;
+create or replace function st_project(text, double precision, double precision) returns text language sql immutable as $$ select $1 $$;
+create or replace function st_distance(text, text) returns double precision language sql immutable as $$ select 0::double precision $$;
+create or replace function st_dwithin(text, text, integer) returns boolean language sql immutable as $$ select true $$;
+create or replace function st_x(text) returns double precision language sql immutable as $$ select 0::double precision $$;
+create or replace function st_y(text) returns double precision language sql immutable as $$ select 0::double precision $$;
+create or replace function st_geohash(text, integer) returns text language sql immutable as $$ select 'stub00' $$;
+
+create table storage.buckets (id text primary key, name text not null, public boolean not null default false, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text, owner uuid, metadata jsonb, created_at timestamptz not null default now());
+create or replace function storage.foldername(text) returns text[] language sql immutable as $$ select string_to_array($1, '/') $$;
+
+create table realtime.messages (id uuid primary key default gen_random_uuid(), topic text, event text, payload jsonb, private boolean not null default false, inserted_at timestamptz not null default now());
+create or replace function realtime.topic() returns text language sql stable as $$ select coalesce(current_setting('realtime.topic', true), '') $$;
+create or replace function cron.schedule(text, text, text) returns bigint language sql as $$ select 1::bigint $$;
+create or replace function cron.unschedule(bigint) returns boolean language sql as $$ select true $$;
+`;
+
+function preprocess(sql) {
+  return sql
+    .replace(/create extension if not exists (pgcrypto|postgis|pg_cron);/gi, "")
+    .replace(/\bgeography\s*\(\s*point\s*,\s*4326\s*\)/gi, "text")
+    .replace(/\bgeography\b/gi, "text")
+    .replace(/using gist\s*\(geom_public\)/gi, "using btree (geom_public)");
+}
+
+const q = (sql, params) => db.query(sql, params);
+async function one(sql, params) {
+  const r = await q(sql, params);
+  return r.rows[0];
+}
+function assert(name, actual, expected) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a !== e) throw new Error(`${name}: expected ${e}, got ${a}`);
+  console.log(`PASS ${name}`);
+}
+async function setActor(id, aal = "aal1") {
+  await q("select set_config('jj.uid', $1, false)", [id ?? ""]);
+  await q("select set_config('jj.jwt', $1, false)", [JSON.stringify({ aal })]);
+}
+async function createUser(email, name) {
+  const r = await one(
+    "insert into auth.users (email, raw_user_meta_data) values ($1, $2::jsonb) returning id",
+    [email, JSON.stringify({ full_name: name, accepted_tos: "true" })],
+  );
+  return r.id;
+}
+async function createJob(requester, title, price) {
+  const created = await one("select public.internal_create_job($1, $2::jsonb, $3::jsonb) as id", [
+    requester,
+    JSON.stringify({
+      title,
+      description: `${title} deskripsi`,
+      job_mode: "offline",
+      category: "angkut-barang",
+      price_idr: String(price),
+      reward_points: "10",
+      lat: "-6.9",
+      lng: "107.6",
+      area_label: "Dago",
+      checklist: [{ label: "Kerjakan", done: false }],
+      ai_meta: { source: "fallback" },
+    }),
+    JSON.stringify({ input_hash: "h1", model: "fallback", decision: "ok" }),
+  ]);
+  const status = await one(
+    "select public.internal_publish_job($1, $2::jsonb, $3::jsonb, $4::jsonb) as s",
+    [
+      created.id,
+      JSON.stringify({
+        title,
+        description: `${title} deskripsi`,
+        job_mode: "offline",
+        category: "angkut-barang",
+        price_idr: String(price),
+        reward_points: "10",
+        checklist: [{ label: "Kerjakan", done: false }],
+      }),
+      JSON.stringify({ is_safe: true, needs_manual_review: false, injection_suspected: false }),
+      JSON.stringify({ input_hash: "h2", model: "fallback", decision: "ok" }),
+    ],
+  );
+  assert(`publish ${title}`, status.s, "open");
+  return created.id;
+}
+async function addProof(jobId, solverId) {
+  await q(
+    "insert into public.job_proofs (job_id, uploader_id, kind, storage_path) values ($1, $2, 'photo', $3)",
+    [jobId, solverId, `${jobId}/proof.jpg`],
+  );
+}
+
+async function main() {
+  await db.exec(prelude);
+  const dir = join(root, "supabase/migrations");
+  for (const file of readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()) {
+    await db.exec(preprocess(readFileSync(join(dir, file), "utf8")));
+    console.log(`OK   ${file}`);
+  }
+  await db.exec(preprocess(readFileSync(join(root, "supabase/seed.sql"), "utf8")));
+
+  const requester = await createUser("requester@example.com", "Rina Peminta");
+  const solver = await createUser("solver@example.com", "Budi Pengerja");
+  const admin = await createUser("admin@example.com", "Admin Satu");
+  const system = await createUser("system@example.com", "Sistem");
+
+  await q("update public.user_accounts set wallet_balance_idr = 100000 where user_id = $1", [
+    requester,
+  ]);
+  await q("update public.user_accounts set is_system = true where user_id = $1", [system]);
+  await q("insert into public.admin_roles (user_id, role) values ($1, 'admin')", [admin]);
+
+  // --- happy path: create, claim, start, submit, confirm
+  const job1 = await createJob(requester, "Angkat kulkas", 50000);
+  await setActor(solver);
+  const claim = await one("select * from public.claim_job($1)", [job1]);
+  assert("claim status", claim.status, "funded");
+  assert("claim agreed", String(claim.agreed_price_idr), "50000");
+  let a = await one(
+    "select wallet_balance_idr, escrow_balance_idr from public.user_accounts where user_id = $1",
+    [requester],
+  );
+  assert(
+    "escrow after claim",
+    [String(a.wallet_balance_idr), String(a.escrow_balance_idr)],
+    ["50000", "50000"],
+  );
+  assert(
+    "start job",
+    await one("select public.start_job($1, $2, $3, $4) as s", [job1, -6.9, 107.6, 10]).then(
+      (r) => r.s,
+    ),
+    "in_progress",
+  );
+  await addProof(job1, solver);
+  assert(
+    "submit job",
+    await one("select public.submit_job($1, $2::jsonb) as s", [
+      job1,
+      JSON.stringify([{ label: "Kerjakan", done: true }]),
+    ]).then((r) => r.s),
+    "submitted",
+  );
+  await setActor(requester);
+  assert(
+    "confirm job",
+    await one("select public.confirm_job($1) as s", [job1]).then((r) => r.s),
+    "completed",
+  );
+  const solverAcct = await one(
+    "select wallet_balance_idr, reward_points from public.user_accounts where user_id = $1",
+    [solver],
+  );
+  assert(
+    "solver payout + points",
+    [String(solverAcct.wallet_balance_idr), solverAcct.reward_points],
+    ["50000", 10],
+  );
+  const job1row = await one(
+    "select status, completed_at is not null as done from public.micro_jobs where id = $1",
+    [job1],
+  );
+  assert("job1 completed", [job1row.status, job1row.done], ["completed", true]);
+  const ledger = await one(
+    "select count(*)::int as n, coalesce(sum(amount_idr),0)::text as total, coalesce(sum(escrow_delta_idr),0)::text as escrow from public.wallet_transactions where job_id = $1",
+    [job1],
+  );
+  assert("ledger rows", [ledger.n, ledger.total, ledger.escrow], [3, "0", "0"]);
+  const reqLedger = await one(
+    "select coalesce(sum(amount_idr),0)::text as total from public.wallet_transactions where job_id = $1 and user_id = $2",
+    [job1, requester],
+  );
+  const solLedger = await one(
+    "select coalesce(sum(amount_idr),0)::text as total from public.wallet_transactions where job_id = $1 and user_id = $2",
+    [job1, solver],
+  );
+  assert("ledger balances", [reqLedger.total, solLedger.total], ["-50000", "50000"]);
+
+  // --- requester cancels in-progress: 20% compensation
+  const job2 = await createJob(requester, "Antar dokumen", 40000);
+  await setActor(solver);
+  await one("select * from public.claim_job($1)", [job2]);
+  await one("select public.start_job($1, $2, $3, $4) as s", [job2, -6.9, 107.6, 10]);
+  await setActor(requester);
+  assert(
+    "cancel in progress",
+    await one("select public.cancel_job($1, $2) as s", [job2, "berubah pikiran"]).then((r) => r.s),
+    "cancelled",
+  );
+  a = await one(
+    "select wallet_balance_idr, escrow_balance_idr from public.user_accounts where user_id = $1",
+    [requester],
+  );
+  const b = await one("select wallet_balance_idr from public.user_accounts where user_id = $1", [
+    solver,
+  ]);
+  assert(
+    "requester after cancel",
+    [String(a.wallet_balance_idr), String(a.escrow_balance_idr)],
+    ["42000", "0"],
+  );
+  assert("solver compensation", String(b.wallet_balance_idr), "58000");
+
+  // --- dispute split 50/50 resolved by aal2 admin
+  const job3 = await createJob(requester, "Bersihkan kamar", 30000);
+  await setActor(solver);
+  await one("select * from public.claim_job($1)", [job3]);
+  await one("select public.start_job($1, $2, $3, $4) as s", [job3, -6.9, 107.6, 10]);
+  await addProof(job3, solver);
+  await one("select public.submit_job($1, null) as s", [job3]);
+  await setActor(requester);
+  const dispute = await one("select public.open_dispute($1, $2) as id", [
+    job3,
+    "hasil tidak sesuai",
+  ]);
+  await setActor(admin, "aal1");
+  let denied = false;
+  try {
+    await one("select public.resolve_dispute($1, $2, $3) as s", [dispute.id, "split", 50]);
+  } catch (error) {
+    denied = error.message.includes("JJ403 ADMIN_ONLY");
+  }
+  assert("aal1 admin denied", denied, true);
+  await setActor(admin, "aal2");
+  assert(
+    "resolve split",
+    await one("select public.resolve_dispute($1, $2, $3) as s", [dispute.id, "split", 50]).then(
+      (r) => r.s,
+    ),
+    "completed",
+  );
+  a = await one(
+    "select wallet_balance_idr, escrow_balance_idr from public.user_accounts where user_id = $1",
+    [requester],
+  );
+  const b2 = await one("select wallet_balance_idr from public.user_accounts where user_id = $1", [
+    solver,
+  ]);
+  assert(
+    "requester after split",
+    [String(a.wallet_balance_idr), String(a.escrow_balance_idr)],
+    ["27000", "0"],
+  );
+  assert("solver after split", String(b2.wallet_balance_idr), "73000");
+  const disputeRow = await one(
+    "select resolution, solver_share_pct, resolved_at is not null as done from public.disputes where id = $1",
+    [dispute.id],
+  );
+  assert(
+    "dispute row",
+    [disputeRow.resolution, disputeRow.solver_share_pct, disputeRow.done],
+    ["split", 50, true],
+  );
+  const audit = await one(
+    "select count(*)::int as n from public.admin_audit_log where action = 'resolve_dispute'",
+  );
+  assert("admin audit", audit.n, 1);
+
+  // --- points redeem + withdrawal
+  await q("update public.user_accounts set reward_points = 1000 where user_id = $1", [solver]);
+  await setActor(solver);
+  assert(
+    "redeem points",
+    String(await one("select public.redeem_points($1) as v", [500]).then((r) => r.v)),
+    "5000",
+  );
+  const pts = await one(
+    "select reward_points, wallet_balance_idr from public.user_accounts where user_id = $1",
+    [solver],
+  );
+  assert(
+    "points after redeem",
+    [pts.reward_points, String(pts.wallet_balance_idr)],
+    [500, "78000"],
+  );
+  assert(
+    "withdraw",
+    await one("select public.request_withdrawal($1) as s", [10000]).then((r) => r.s),
+    "requested",
+  );
+  const afterWd = await one(
+    "select wallet_balance_idr from public.user_accounts where user_id = $1",
+    [solver],
+  );
+  assert("wallet after withdraw", String(afterWd.wallet_balance_idr), "68000");
+
+  // --- offer flow: counter offer accepted
+  await q("update public.user_accounts set wallet_balance_idr = 100000 where user_id = $1", [
+    requester,
+  ]);
+  const job4 = await createJob(requester, "Rakit meja", 60000);
+  await setActor(solver);
+  const offer = await one("select public.submit_offer($1, $2, $3) as id", [
+    job4,
+    55000,
+    "bisa 55rb",
+  ]);
+  await setActor(requester);
+  assert(
+    "accept offer",
+    await one("select public.respond_offer($1, true) as s", [offer.id]).then((r) => r.s),
+    "funded",
+  );
+  const job4row = await one(
+    "select status, solver_id, agreed_price_idr from public.micro_jobs where id = $1",
+    [job4],
+  );
+  assert(
+    "offer job state",
+    [job4row.status, String(job4row.agreed_price_idr)],
+    ["funded", "55000"],
+  );
+  a = await one(
+    "select wallet_balance_idr, escrow_balance_idr from public.user_accounts where user_id = $1",
+    [requester],
+  );
+  assert(
+    "offer escrow",
+    [String(a.wallet_balance_idr), String(a.escrow_balance_idr)],
+    ["45000", "55000"],
+  );
+
+  // --- nearby feed (exercises PostGIS-backed query path)
+  const job5 = await createJob(requester, "Bantu pindah kursi", 20000);
+  await setActor(solver);
+  const feed = await q("select * from public.nearby_jobs(-6.9, 107.6, 2000)");
+  assert("nearby feed count", feed.rows.length, 1);
+  assert(
+    "nearby feed job",
+    [feed.rows[0].id, feed.rows[0].job_mode, String(feed.rows[0].price_idr)],
+    [job5, "offline", "20000"],
+  );
+
+  // --- RLS smoke tests as authenticated/anon roles
+  const outsider = await createUser("outsider@example.com", "Orang Luar");
+  const asRole = async (uid, aal, sql, params = []) => {
+    await setActor(uid, aal);
+    await q("reset role");
+    await q("set role authenticated");
+    const r = await one(sql, params);
+    await q("reset role");
+    return r;
+  };
+  const countAs = async (uid, aal, table, where = "") => {
+    const r = await asRole(uid, aal, `select count(*)::int as n from public.${table} ${where}`);
+    return r.n;
+  };
+
+  assert("outsider sees own account only", await countAs(outsider, "aal1", "user_accounts"), 1);
+  assert(
+    "outsider sees no private locations",
+    await countAs(outsider, "aal1", "job_locations_private"),
+    0,
+  );
+  assert("outsider sees only open jobs", await countAs(outsider, "aal1", "micro_jobs"), 1);
+  assert(
+    "outsider cannot read non-open jobs",
+    await countAs(outsider, "aal1", "micro_jobs", "where status <> 'open'"),
+    0,
+  );
+  assert("requester sees all own jobs", await countAs(requester, "aal1", "micro_jobs"), 5);
+  assert(
+    "requester sees own ledger only",
+    await asRole(
+      requester,
+      "aal1",
+      "select count(*)::int as n from public.wallet_transactions where user_id <> $1",
+      [requester],
+    ).then((r) => r.n),
+    0,
+  );
+  assert("solver sees own jobs plus open feed", await countAs(solver, "aal1", "micro_jobs"), 5);
+  assert(
+    "admin aal1 is not admin",
+    await countAs(admin, "aal1", "micro_jobs", "where status <> 'open'"),
+    0,
+  );
+  assert("admin aal2 sees all jobs", await countAs(admin, "aal2", "micro_jobs"), 5);
+  assert("admin aal2 sees all accounts", await countAs(admin, "aal2", "user_accounts"), 5);
+  assert("profiles readable by all signed in", await countAs(outsider, "aal1", "user_profiles"), 5);
+
+  await setActor("", "aal1");
+  await q("reset role");
+  await q("set role anon");
+  const anonCats = await one("select count(*)::int as n from public.job_categories");
+  assert("anon sees categories", anonCats.n, 7);
+  let anonDenied = false;
+  try {
+    await q("select count(*) from public.micro_jobs");
+  } catch (error) {
+    anonDenied = error.message.includes("permission denied");
+  }
+  assert("anon denied job select", anonDenied, true);
+  await q("reset role");
+
+  console.log("\nALL RUNTIME CHECKS PASSED");
+}
+
+main().catch((error) => {
+  console.error("\nFAILED:", error.message);
+  console.error(error);
+  process.exitCode = 1;
+});

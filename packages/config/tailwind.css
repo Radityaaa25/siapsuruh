@@ -1,0 +1,20 @@
+@theme {
+  --color-primary: #78a4cb;
+  --color-primary-container: #95bdd7;
+  --color-primary-soft: #b4e1eb;
+  --color-primary-ink: #2f5f87;
+  --color-on-primary: #0e2b40;
+  --color-secondary: #f9e8a2;
+  --color-secondary-soft: #fdf8dd;
+  --color-gold: #6b5313;
+  --color-ink: #0f172a;
+  --color-muted: #475569;
+  --color-line: #e2e8f0;
+  --color-canvas: #f6fafc;
+  --color-success: #15803d;
+  --color-danger: #ba1a1a;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, monospace;
+  --radius-card: 16px;
+}

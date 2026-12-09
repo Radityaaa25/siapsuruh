@@ -1,0 +1,175 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type {
+  AccountRow,
+  JobRow,
+  LedgerRow,
+  MessageRow,
+  NearbyJobRow,
+  NotificationRow,
+  OfferRow,
+  ProfileRow,
+} from "./types";
+
+function unwrap<T>(result: { data: T; error: { message: string } | null }): T {
+  if (result.error) throw new Error(result.error.message);
+  return result.data;
+}
+
+const JOB_COLUMNS =
+  "id,requester_id,solver_id,title,raw_description,job_mode,category,area_label,price_idr,agreed_price_idr,reward_points_offer,ai_checklist,checklist_state,ai_meta,status,created_at,submitted_at,completed_at";
+
+export async function getCurrentUserId(client: SupabaseClient): Promise<string | null> {
+  const { data } = await client.auth.getUser();
+  return data.user?.id ?? null;
+}
+
+export async function getProfile(client: SupabaseClient, userId: string) {
+  return unwrap(
+    await client
+      .from("user_profiles")
+      .select("id,full_name,avatar_url,bio,avg_rating,rating_count,completed_jobs,level")
+      .eq("id", userId)
+      .maybeSingle<ProfileRow>(),
+  );
+}
+
+export async function getAccount(client: SupabaseClient, userId: string) {
+  return unwrap(
+    await client
+      .from("user_accounts")
+      .select("user_id,wallet_balance_idr,escrow_balance_idr,reward_points")
+      .eq("user_id", userId)
+      .maybeSingle<AccountRow>(),
+  );
+}
+
+export async function listOpenOnlineJobs(client: SupabaseClient) {
+  return (
+    unwrap(
+      await client
+        .from("micro_jobs")
+        .select(JOB_COLUMNS)
+        .eq("status", "open")
+        .eq("job_mode", "online")
+        .order("created_at", { ascending: false })
+        .limit(50)
+        .returns<JobRow[]>(),
+    ) ?? []
+  );
+}
+
+export async function listNearbyOfflineJobs(client: SupabaseClient, lat: number, lng: number) {
+  return unwrap(
+    await client.rpc("nearby_jobs", {
+      p_lat: lat,
+      p_lng: lng,
+      p_radius_m: 5000,
+      p_limit: 50,
+    }),
+  ) as NearbyJobRow[];
+}
+
+export async function listMyJobs(client: SupabaseClient, userId: string) {
+  return (
+    unwrap(
+      await client
+        .from("micro_jobs")
+        .select(JOB_COLUMNS)
+        .or(`requester_id.eq.${userId},solver_id.eq.${userId}`)
+        .order("created_at", { ascending: false })
+        .limit(100)
+        .returns<JobRow[]>(),
+    ) ?? []
+  );
+}
+
+export async function listJobsByIds(client: SupabaseClient, ids: string[]) {
+  const unique = [...new Set(ids)].filter(Boolean);
+  if (unique.length === 0) return [] as JobRow[];
+  return (
+    unwrap(
+      await client.from("micro_jobs").select(JOB_COLUMNS).in("id", unique).returns<JobRow[]>(),
+    ) ?? []
+  );
+}
+
+export async function getJob(client: SupabaseClient, jobId: string) {
+  return unwrap(
+    await client.from("micro_jobs").select(JOB_COLUMNS).eq("id", jobId).maybeSingle<JobRow>(),
+  );
+}
+
+export async function listProfiles(client: SupabaseClient, ids: string[]) {
+  const unique = [...new Set(ids)].filter(Boolean);
+  if (unique.length === 0) return [] as ProfileRow[];
+  return (
+    unwrap(
+      await client
+        .from("user_profiles")
+        .select("id,full_name,avatar_url,bio,avg_rating,rating_count,completed_jobs,level")
+        .in("id", unique)
+        .returns<ProfileRow[]>(),
+    ) ?? []
+  );
+}
+
+export async function listNotifications(client: SupabaseClient, userId: string) {
+  return (
+    unwrap(
+      await client
+        .from("notifications")
+        .select("id,kind,payload,read_at,created_at")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(50)
+        .returns<NotificationRow[]>(),
+    ) ?? []
+  );
+}
+
+export async function listLedger(client: SupabaseClient, userId: string) {
+  return (
+    unwrap(
+      await client
+        .from("wallet_transactions")
+        .select("id,tx_type,amount_idr,escrow_delta_idr,points_delta,created_at,job_id")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(50)
+        .returns<LedgerRow[]>(),
+    ) ?? []
+  );
+}
+
+export async function listOffers(client: SupabaseClient, userId: string, jobIds: string[]) {
+  const scope =
+    jobIds.length > 0
+      ? `solver_id.eq.${userId},job_id.in.(${jobIds.join(",")})`
+      : `solver_id.eq.${userId}`;
+  return (
+    unwrap(
+      await client
+        .from("job_offers")
+        .select("id,job_id,solver_id,offered_price_idr,message,status,created_at")
+        .or(scope)
+        .order("created_at", { ascending: false })
+        .limit(100)
+        .returns<OfferRow[]>(),
+    ) ?? []
+  );
+}
+
+export async function listMessages(client: SupabaseClient, jobIds: string[]) {
+  if (jobIds.length === 0) return [] as MessageRow[];
+  return (
+    unwrap(
+      await client
+        .from("job_messages")
+        .select("id,job_id,sender_id,body,created_at")
+        .in("job_id", jobIds)
+        .order("created_at", { ascending: true })
+        .limit(500)
+        .returns<MessageRow[]>(),
+    ) ?? []
+  );
+}

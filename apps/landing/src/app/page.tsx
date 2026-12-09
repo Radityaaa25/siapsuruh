@@ -1,0 +1,378 @@
+import { Button, Icon, Logo } from "@siapsuruh/ui";
+import Link from "next/link";
+import { AppPreview } from "@/components/app-preview";
+import { HeroHeadline } from "@/components/hero-headline";
+import { LandingMotion } from "@/components/landing-motion";
+import { PlaneIcon } from "@/components/plane-icon";
+
+const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+const ADMIN_URL = (process.env.NEXT_PUBLIC_ADMIN_URL ?? "http://localhost:3001").replace(/\/$/, "");
+
+const app = (path: string) => `${APP_URL}${path}`;
+
+const steps = [
+  {
+    number: "01",
+    title: "Tulis kebutuhan",
+    body: "Satu kalimat sudah cukup. Tidak perlu memilih kategori atau mengisi formulir panjang.",
+  },
+  {
+    number: "02",
+    title: "Tinjau hasilnya",
+    body: "Siapsuruh menyusun checklist, estimasi waktu, dan rentang harga. Kamu tetap yang memutuskan.",
+  },
+  {
+    number: "03",
+    title: "Selesaikan, lalu cair",
+    body: "Dana ditahan sejak tugas diambil dan diteruskan setelah pekerjaan dikonfirmasi selesai.",
+  },
+] as const;
+
+const safety = [
+  {
+    title: "Lokasi bertahap",
+    body: "Lokasi kasar di feed. Titik persis hanya terbuka untuk Pengerja yang sudah terpilih.",
+  },
+  {
+    title: "Dana ditahan sistem",
+    body: "Pembayaran diverifikasi lewat gateway berlisensi. Klien tidak bisa menandai lunas sendiri.",
+  },
+  {
+    title: "Reputasi dua arah",
+    body: "Rating dan riwayat tugas membangun kepercayaan untuk kedua sisi.",
+  },
+  {
+    title: "Chat internal",
+    body: "Nomor HP dan alamat lengkap tetap aman sampai kedua pihak sepakat bertemu.",
+  },
+] as const;
+
+const faqs = [
+  {
+    q: "Apakah harus unduh aplikasi?",
+    a: "Tidak. Siapsuruh adalah web app yang langsung terbuka dari browser. Kalau sering dipakai, kamu bisa memasangnya ke layar utama seperti aplikasi biasa.",
+  },
+  {
+    q: "Bagaimana cara kerja dana ditahan?",
+    a: "Saat Pengerja mengambil tugas, Requester membayar lewat QRIS, e-wallet, atau virtual account. Dana ditahan oleh sistem dan baru diteruskan setelah pekerjaan dikonfirmasi, atau otomatis setelah batas waktu tanpa respons.",
+  },
+  {
+    q: "Berapa biaya memakai Siapsuruh?",
+    a: "Mendaftar dan memasang tugas gratis. Biaya platform, jika ada, selalu ditampilkan sebelum pembayaran. Tidak ada biaya tersembunyi.",
+  },
+  {
+    q: "Bisa untuk tugas online?",
+    a: "Bisa. Selain tugas offline di sekitar, Siapsuruh mendukung tugas online seperti desain, input data, dan riset kecil dengan bukti pekerjaan yang jelas.",
+  },
+] as const;
+
+export default function LandingPage() {
+  return (
+    <div className="lp">
+      <LandingMotion />
+      <header className="lp-nav">
+        <div className="lp-nav-inner">
+          <Logo href="/" />
+          <nav className="lp-nav-links" aria-label="Navigasi utama">
+            <a href="#cara-kerja">Cara kerja</a>
+            <a href="#aman">Keamanan</a>
+            <a href="#untuk-pengerja">Untuk Pengerja</a>
+            <a href="#faq">FAQ</a>
+          </nav>
+          <div className="lp-nav-actions">
+            <a className="lp-nav-login" href={app("/masuk")}>
+              Masuk
+            </a>
+            <Button asChild size="sm">
+              <a href={app("/tugas/baru")}>
+                <span className="btn-label">Mulai posting</span> <PlaneIcon />
+              </a>
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <section className="lp-hero">
+          <div className="lp-wrap lp-hero-inner">
+            <div className="lp-hero-copy">
+              <span className="lp-eyebrow">Marketplace micro-job · Indonesia</span>
+              <HeroHeadline />
+              <p className="lp-hero-lead">
+                Tulis kebutuhanmu dalam satu kalimat. Siapsuruh merapikannya menjadi checklist,
+                estimasi waktu, dan harga yang masuk akal—lalu menghubungkanmu dengan Pengerja
+                terdekat.
+              </p>
+              <div className="lp-hero-actions">
+                <Button asChild size="lg">
+                  <a href={app("/tugas/baru")} data-magnetic>
+                    <PlaneIcon /> <span className="btn-label">Posting tugas</span>
+                  </a>
+                </Button>
+                <a className="lp-text-link" href={app("/beranda")}>
+                  Cari penghasilan <Icon name="arrow-right" />
+                </a>
+              </div>
+              <div className="lp-hero-meta">
+                <span>Gratis mendaftar</span>
+                <span>Dana ditahan</span>
+                <span>Web + PWA</span>
+              </div>
+            </div>
+
+            <AppPreview />
+          </div>
+
+          <div className="lp-wrap lp-proof">
+            {[
+              { value: "< 30 detik", label: "Dari ide jadi tugas tayang" },
+              { value: "1–5 km", label: "Radius tugas di sekitarmu" },
+              { value: "0 instal", label: "Cukup buka lewat browser" },
+            ].map((item) => (
+              <div className="lp-proof-item" key={item.label}>
+                <strong>{item.value}</strong>
+                <span>{item.label}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="lp-section" id="cara-kerja">
+          <div className="lp-wrap">
+            <div className="lp-section-head" data-reveal>
+              <span className="lp-kicker">Cara kerja</span>
+              <div>
+                <h2>Dari satu kalimat, jadi pekerjaan yang jelas.</h2>
+                <p>
+                  Tanpa formulir panjang dan tawar-menawar melelahkan. Fokus ke pekerjaannya, bukan
+                  ke prosesnya.
+                </p>
+              </div>
+            </div>
+
+            <div className="lp-steps" data-stagger>
+              {steps.map((step) => (
+                <article className="lp-step" key={step.number}>
+                  <div className="lp-step-top">
+                    <span className="lp-step-num">{step.number}</span>
+                    <Icon name="arrow-right" className="lp-step-arrow" />
+                  </div>
+                  <h3>{step.title}</h3>
+                  <p>{step.body}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-section lp-section--line" id="aman">
+          <div className="lp-wrap">
+            <div className="lp-section-head" data-reveal>
+              <span className="lp-kicker">Keamanan</span>
+              <div>
+                <h2>Aman untuk dua sisi.</h2>
+                <p>
+                  Bukan sekadar janji. Setiap alur dirancang supaya kamu tahu ke mana uang dan
+                  datamu pergi.
+                </p>
+              </div>
+            </div>
+
+            <div className="lp-split">
+              <div className="lp-check-list" data-stagger>
+                {safety.map((item) => (
+                  <div className="lp-check-row" key={item.title}>
+                    <span className="lp-check-icon">
+                      <Icon name="check" />
+                    </span>
+                    <div>
+                      <strong>{item.title}</strong>
+                      <p>{item.body}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="lp-receipt" data-reveal>
+                <div className="lp-receipt-head">
+                  <span>Rincian dana</span>
+                  <span>#SP-4821</span>
+                </div>
+                <div className="lp-receipt-row">
+                  <span>Imbalan tugas</span>
+                  <strong>Rp50.000</strong>
+                </div>
+                <div className="lp-receipt-row">
+                  <span>Biaya layanan</span>
+                  <strong>Rp0</strong>
+                </div>
+                <div className="lp-receipt-row">
+                  <span>Metode bayar</span>
+                  <strong>QRIS</strong>
+                </div>
+                <div className="lp-receipt-total">
+                  <span>Ditahan sistem</span>
+                  <strong>Rp50.000</strong>
+                </div>
+                <div className="lp-receipt-status">
+                  <i /> Dana aman · verifikasi webhook
+                </div>
+                <div className="lp-receipt-track" aria-hidden="true">
+                  <div>
+                    <i /> Dibayar
+                  </div>
+                  <div>
+                    <i /> Ditahan
+                  </div>
+                  <div>
+                    <i /> Cair
+                  </div>
+                </div>
+                <p className="lp-receipt-note">
+                  Dana diteruskan ke Pengerja setelah pekerjaan dikonfirmasi.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-solver" id="untuk-pengerja">
+          <div className="lp-wrap lp-solver-inner">
+            <div data-reveal>
+              <span className="lp-kicker lp-kicker--light">Untuk Pengerja</span>
+              <h2>Waktu luang bisa jadi penghasilan.</h2>
+              <p>
+                Lihat tugas di radius terdekat, ambil yang cocok, kerjakan, lalu terima upah plus
+                poin. Tanpa modal dan tanpa proses lamaran panjang.
+              </p>
+              <div className="lp-solver-list">
+                <span>
+                  <Icon name="check" /> Upah cair setelah pekerjaan dikonfirmasi
+                </span>
+                <span>
+                  <Icon name="check" /> Poin bisa ditukar jadi saldo
+                </span>
+                <span>
+                  <Icon name="check" /> Chat internal, nomor HP tetap aman
+                </span>
+              </div>
+              <Button asChild size="lg" className="mt-24">
+                <a href={app("/masuk")}>
+                  <span className="btn-label">Buat akun Pengerja</span> <PlaneIcon />
+                </a>
+              </Button>
+            </div>
+
+            <div className="lp-earn" data-reveal>
+              <div className="lp-earn-head">
+                <div className="lp-earn-user">
+                  <span className="lp-avatar">RN</span>
+                  <div>
+                    <strong>Rani</strong>
+                    <span>Pengerja · Dago, Bandung</span>
+                  </div>
+                </div>
+                <span className="lp-earn-status">Aktif</span>
+              </div>
+              <div className="lp-earn-total">
+                <span>Penghasilan minggu ini</span>
+                <strong>Rp285.000</strong>
+              </div>
+              <div className="lp-earn-rows" data-stagger>
+                <div className="lp-earn-row">
+                  <span>Angkat kulkas · selesai</span>
+                  <strong>+Rp50.000</strong>
+                </div>
+                <div className="lp-earn-row">
+                  <span>Antri resep apotek</span>
+                  <strong>+Rp35.000</strong>
+                </div>
+                <div className="lp-earn-row">
+                  <span>Bonus reputasi</span>
+                  <strong>+25 poin</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-section" id="faq">
+          <div className="lp-wrap lp-faq">
+            <div className="lp-faq-head">
+              <span className="lp-kicker">FAQ</span>
+              <h2>Masih ada yang bikin ragu?</h2>
+              <p>
+                Jawaban singkat untuk pertanyaan yang paling sering muncul sebelum posting tugas
+                pertama.
+              </p>
+            </div>
+            <div className="lp-faq-list" data-stagger>
+              {faqs.map((item) => (
+                <details className="lp-faq-item" key={item.q}>
+                  <summary>
+                    {item.q} <Icon name="plus" />
+                  </summary>
+                  <p>{item.a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-cta">
+          <div className="lp-wrap">
+            <div className="lp-cta-inner">
+              <div data-reveal>
+                <span className="lp-kicker lp-kicker--light">Mulai hari ini</span>
+                <h2>Mulai dari satu kalimat.</h2>
+                <p>Posting tugas pertamamu, atau ambil tugas yang ada di sekitarmu.</p>
+              </div>
+              <div className="lp-cta-actions">
+                <Button asChild variant="white" size="lg">
+                  <a href={app("/tugas/baru")} data-magnetic>
+                    <span className="btn-label">Posting tugas</span> <PlaneIcon />
+                  </a>
+                </Button>
+                <a className="lp-cta-link" href={app("/beranda")}>
+                  Cari tugas
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="lp-footer">
+        <div className="lp-wrap">
+          <div className="lp-footer-grid">
+            <div className="lp-footer-brand">
+              <Logo href="/" />
+              <p>
+                Marketplace micro-job Indonesia. Bantuan cepat, harga wajar, dan dana yang aman
+                untuk kedua pihak.
+              </p>
+            </div>
+            <div className="lp-footer-col">
+              <h3>Produk</h3>
+              <a href={app("/tugas/baru")}>Posting tugas</a>
+              <a href={app("/beranda")}>Cari tugas</a>
+              <a href={app("/dompet")}>Dompet &amp; poin</a>
+              <a href={app("/masuk")}>Masuk</a>
+            </div>
+            <div className="lp-footer-col">
+              <h3>Lainnya</h3>
+              <Link href="/kebijakan-privasi">Kebijakan privasi</Link>
+              <Link href="/syarat">Syarat layanan</Link>
+              <a href="#faq">FAQ</a>
+              <a href={ADMIN_URL}>Panel moderator</a>
+            </div>
+          </div>
+          <div className="lp-footer-bottom">
+            <span>© 2026 Siapsuruh. Dibuat untuk komunitas lokal.</span>
+            <span>Bahasa Indonesia · Web PWA</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

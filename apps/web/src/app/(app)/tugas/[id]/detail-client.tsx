@@ -1,0 +1,381 @@
+"use client";
+
+import { Avatar, Badge, Button, Card, Icon, type Step, Stepper } from "@siapsuruh/ui";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { useDemo } from "@/components/demo-provider";
+import { formatRupiah } from "@/lib/demo-data";
+import type { Job } from "@/lib/types";
+
+const CATEGORY_LABEL: Record<string, string> = {
+  "angkut-barang": "Angkat Barang",
+  "antri-belanja": "Antri & Belanja",
+  desain: "Desain",
+  kebersihan: "Kebersihan",
+  perbaikan: "Perbaikan",
+  kurir: "Kurir",
+  lainnya: "Lainnya",
+};
+
+function stepsFor(job: Job): Step[] {
+  const order = ["open", "claimed", "in_progress", "submitted", "completed"];
+  const index = order.indexOf(job.status === "disputed" ? "submitted" : job.status);
+  return ["Dibuka", "Disepakati", "Dikerjakan", "Dikirim", "Selesai"].map((label, i) => ({
+    label,
+    done: job.status === "completed" ? true : i < index,
+    active: job.status === "completed" ? i === 4 : i === index,
+  }));
+}
+
+export function TugasDetailClient() {
+  const params = useParams<{ id: string }>();
+  const id = Array.isArray(params.id) ? params.id[0] : params.id;
+  const router = useRouter();
+  const { state, getJob, claimJob } = useDemo();
+  const job = getJob(id);
+
+  if (!job) {
+    return (
+      <>
+        <div className="topbar">
+          <div className="row gap-10">
+            <Link className="icon-btn" href="/beranda" aria-label="Kembali">
+              <Icon name="arrow-left" />
+            </Link>
+            <span className="topbar-title" style={{ fontSize: 16 }}>
+              Detail Tugas
+            </span>
+          </div>
+        </div>
+        <Card className="empty">
+          <div className="empty-icon">
+            <Icon name="search" />
+          </div>
+          <h3>Tugas tidak ditemukan</h3>
+          <p>Tugas ini mungkin sudah dihapus atau kedaluwarsa.</p>
+          <Button asChild className="mt-12">
+            <Link href="/beranda">Kembali ke beranda</Link>
+          </Button>
+        </Card>
+      </>
+    );
+  }
+
+  const mine = state.mine.find((item) => item.id === job.id);
+  const status = mine?.status ?? job.status;
+  const isOpen = status === "open";
+  const isSolver = mine?.role === "solver";
+  const isRequester = job.role === "requester";
+
+  const actions: Record<string, { label: string; href: string; icon: string }> = {
+    in_progress: {
+      label: isSolver ? "Lanjut Kerjakan" : "Lihat Progres",
+      href: isSolver ? `/tugas/${job.id}/kerjakan` : `/tugas/${job.id}/chat`,
+      icon: isSolver ? "play" : "message",
+    },
+    submitted: { label: "Tinjau Bukti", href: `/tugas/${job.id}/tinjau`, icon: "eye" },
+    completed: { label: "Lihat Ringkasan", href: `/tugas/${job.id}/selesai`, icon: "check-circle" },
+    disputed: { label: "Lihat Sengketa", href: `/tugas/${job.id}/sengketa`, icon: "gavel" },
+    claimed: { label: "Buka Chat", href: `/tugas/${job.id}/chat`, icon: "message" },
+    funded: { label: "Buka Chat", href: `/tugas/${job.id}/chat`, icon: "message" },
+    cancelled: { label: "Kembali", href: "/beranda", icon: "arrow-left" },
+    expired: { label: "Kembali", href: "/beranda", icon: "arrow-left" },
+    draft: { label: "Lanjutkan Draf", href: "/tugas/baru", icon: "edit" },
+    needs_review: { label: "Periksa Tugas", href: `/tugas/${job.id}/tinjau`, icon: "eye" },
+  };
+  const action = isOpen
+    ? { label: "Ambil Tugas", href: `/tugas/${job.id}/chat`, icon: "bolt" }
+    : (actions[status] ??
+      actions.in_progress ?? { label: "Buka Chat", href: `/tugas/${id}/chat`, icon: "message" });
+
+  function claim() {
+    const claimed = claimJob(id);
+    if (!claimed) {
+      toast.error("Tugas tidak tersedia.");
+      return;
+    }
+    toast.success("Tugas diambil. Dana dikunci di escrow.");
+    router.push(`/tugas/${id}/chat`);
+  }
+
+  return (
+    <>
+      <div className="topbar">
+        <div className="row gap-10">
+          <Link className="icon-btn" href="/beranda" aria-label="Kembali">
+            <Icon name="arrow-left" />
+          </Link>
+          <span className="topbar-title" style={{ fontSize: 16 }}>
+            Detail Tugas
+          </span>
+        </div>
+        <div className="row gap-8">
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Bagikan"
+            onClick={() => {
+              navigator.clipboard?.writeText(window.location.href);
+              toast.success("Tautan tugas disalin untuk dibagikan.");
+            }}
+          >
+            <Icon name="share" />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Laporkan"
+            onClick={() => toast.info("Laporan dibuka. Pilih alasan yang sesuai.")}
+          >
+            <Icon name="flag" />
+          </button>
+        </div>
+      </div>
+
+      <div className="grid-2">
+        <div className="stack-lg">
+          <Card className="card--pad">
+            <Stepper compact steps={stepsFor({ ...job, status })} />
+            <div className="row gap-6 wrap mb-12">
+              <Badge variant="warning" icon="map-pin">
+                {job.mode === "offline" ? "Offline" : "Online"}
+              </Badge>
+              <Badge variant="success" icon="shield-check">
+                Escrow Aman
+              </Badge>
+              <Badge variant="gold" icon="star-fill">
+                +{job.points} poin
+              </Badge>
+              <Badge variant="outline">{CATEGORY_LABEL[job.category] ?? "Lainnya"}</Badge>
+              {isRequester ? <Badge variant="primary">Tugasmu</Badge> : null}
+            </div>
+            <h1 className="detail-title">{job.title}</h1>
+            <p className="small muted mt-8" style={{ lineHeight: 1.6 }}>
+              {job.description}
+            </p>
+
+            <div className="detail-price mt-16">
+              <div>
+                <div className="dp-label">Imbalan tugas</div>
+                <div className="dp-value">{formatRupiah(job.price)}</div>
+              </div>
+              <div className="right">
+                <Badge variant="outline" icon="clock">
+                  ± {job.duration} menit
+                </Badge>
+                <div className="tiny mt-4">Dana dikunci setelah kesepakatan</div>
+              </div>
+            </div>
+          </Card>
+
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>Perkiraan lokasi</h2>
+              <Badge variant="outline" icon="lock">
+                Samar
+              </Badge>
+            </div>
+            <div className="row gap-10">
+              <span className="job-icon">
+                <Icon name="map-pin" />
+              </span>
+              <div className="grow">
+                <div className="strong" style={{ fontSize: 14.5 }}>
+                  ± {job.distanceM} m dari {job.area.split(",")[0]}
+                </div>
+                <div className="tiny">
+                  Alamat lengkap &amp; titik tepat dibuka setelah kesepakatan.
+                </div>
+              </div>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/peta">Peta</Link>
+              </Button>
+            </div>
+          </Card>
+
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>Checklist selesai</h2>
+              <Badge variant="success">{job.checklist.length} item</Badge>
+            </div>
+            <ul className="checklist checklist--readonly">
+              {job.checklist.map((item) => (
+                <li key={item.id}>
+                  <span className="check-box">
+                    <Icon name="check" />
+                  </span>
+                  <span className="check-label">{item.label}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+
+          {job.mode === "online" ? (
+            <div className="notice notice--info">
+              <Icon name="bolt" />
+              <span>
+                Tugas online: kamu tidak perlu check-in lokasi. Simpan bukti pekerjaan dan kirim
+                lewat chat.
+              </span>
+            </div>
+          ) : (
+            <div className="notice notice--info">
+              <Icon name="shield" />
+              <span>
+                Demi keamanan, gunakan chat internal Siapsuruh. Jangan bertemu di lokasi sepi dan
+                hindari berbagi nomor pribadi di awal.
+              </span>
+            </div>
+          )}
+        </div>
+
+        <aside className="stack-lg sticky-col">
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>Peminta</h2>
+              <Badge variant="silver">Silver</Badge>
+            </div>
+            <div className="row gap-12">
+              <Avatar size="lg">{job.poster.initials}</Avatar>
+              <div className="grow">
+                <div className="strong">{job.poster.name}</div>
+                <div className="rating-inline">
+                  <Icon name="star-fill" /> {job.poster.rating.toLocaleString("id-ID")} • 14 tugas
+                  selesai
+                </div>
+                <div className="tiny mt-2">Bergabung sejak 2025</div>
+              </div>
+            </div>
+            <div className="divider" />
+            <div className="row--between small">
+              <span className="muted">Penyelesaian</span>
+              <strong>97%</strong>
+            </div>
+            <div className="row--between small mt-4">
+              <span className="muted">Respons chat</span>
+              <strong>± 5 menit</strong>
+            </div>
+          </Card>
+
+          <Card className="card--soft card--pad">
+            <div className="row gap-8 mb-8">
+              <span style={{ color: "var(--primary-ink)" }}>
+                <Icon name="shield-check" />
+              </span>
+              <span className="strong" style={{ fontSize: 14 }}>
+                Escrow aman
+              </span>
+            </div>
+            <p className="tiny" style={{ color: "var(--on-primary-soft)", lineHeight: 1.55 }}>
+              {isRequester
+                ? `Dana ${formatRupiah(job.price)} akan dikunci di escrow saat Pengerja mengambil tugas. Upah cair setelah kamu mengonfirmasi hasil kerja.`
+                : `Dana ${formatRupiah(job.price)} dari Peminta akan dikunci di escrow setelah kamu mengambil tugas. Upah cair setelah pekerjaan dikonfirmasi.`}
+            </p>
+          </Card>
+
+          <Card className="card--pad">
+            <div className="row gap-8 mb-8">
+              <span style={{ color: "var(--tier-gold)" }}>
+                <Icon name="sparkles" />
+              </span>
+              <span className="strong" style={{ fontSize: 14 }}>
+                {isRequester ? "Tips untuk Peminta" : "Tips diterima"}
+              </span>
+            </div>
+            <ul className="checklist checklist--readonly" style={{ fontSize: 13 }}>
+              {isRequester ? (
+                <>
+                  <li>
+                    <span className="check-box">
+                      <Icon name="check" />
+                    </span>
+                    <span className="check-label">
+                      Pilih Pengerja dengan rating dan ulasan yang baik
+                    </span>
+                  </li>
+                  <li>
+                    <span className="check-box">
+                      <Icon name="check" />
+                    </span>
+                    <span className="check-label">
+                      Konfirmasi detail lewat chat sebelum Pengerja check-in
+                    </span>
+                  </li>
+                </>
+              ) : (
+                <>
+                  <li>
+                    <span className="check-box">
+                      <Icon name="check" />
+                    </span>
+                    <span className="check-label">
+                      Bawa perlengkapan sesuai kategori {CATEGORY_LABEL[job.category] ?? "tugas"}
+                    </span>
+                  </li>
+                  <li>
+                    <span className="check-box">
+                      <Icon name="check" />
+                    </span>
+                    <span className="check-label">
+                      Konfirmasi detail akhir lewat chat sebelum berangkat
+                    </span>
+                  </li>
+                </>
+              )}
+            </ul>
+          </Card>
+        </aside>
+      </div>
+
+      <div className="bottom-bar">
+        <div className="bottom-bar-inner">
+          {isRequester && isOpen ? (
+            <>
+              <Button
+                variant="outline"
+                size="lg"
+                className="grow"
+                onClick={() => {
+                  navigator.clipboard?.writeText(window.location.href);
+                  toast.success("Tautan tugas disalin untuk dibagikan.");
+                }}
+              >
+                <Icon name="share" /> Bagikan Tugas
+              </Button>
+              <Button asChild size="lg" className="grow">
+                <Link href="/tugasku">
+                  <Icon name="clipboard" /> Kelola Tugas
+                </Link>
+              </Button>
+            </>
+          ) : isOpen ? (
+            <>
+              <Button asChild variant="outline" size="lg" className="grow">
+                <Link href={`/tugas/${job.id}/tawar`}>
+                  <Icon name="scale" /> Tawar Harga
+                </Link>
+              </Button>
+              <Button size="lg" className="grow" onClick={claim}>
+                <Icon name="bolt" /> Ambil Tugas
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button asChild variant="outline" size="lg" className="grow">
+                <Link href={`/tugas/${job.id}/chat`}>
+                  <Icon name="message" /> Chat
+                </Link>
+              </Button>
+              <Button asChild size="lg" className="grow">
+                <Link href={action.href}>
+                  <Icon name={action.icon} /> {action.label}
+                </Link>
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
