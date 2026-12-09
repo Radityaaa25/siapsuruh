@@ -22,6 +22,7 @@ const NAMES = {
   "edit-note": "NotebookPen",
   external: "ExternalLink",
   eye: "Eye",
+  "eye-off": "EyeOff",
   filter: "SlidersHorizontal",
   flag: "Flag",
   gavel: "Gavel",
@@ -99,7 +100,7 @@ export function Icon({ name, size, className, strokeWidth = 2, ...rest }: IconPr
       className={cn("icon", className)}
       style={size ? { width: size, height: size } : undefined}
       strokeWidth={strokeWidth}
-      fill={filled ? "currentColor" : undefined}
+      fill={filled ? "currentColor" : "none"}
     />
   );
 }

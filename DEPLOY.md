@@ -23,19 +23,19 @@ Jangan pernah commit nilai secret (lihat bagian Keamanan). Isi placeholder `<...
 
 Ambil dari **Supabase Dashboard → Project Settings → API** (dan Google Cloud untuk OAuth).
 
-| Variable | Dipakai di | Public? | Keterangan |
-| --- | --- | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | web, admin | Ya | `https://<project-ref>.supabase.co` |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | web, admin | Ya | Publishable / anon key |
-| `SUPABASE_SECRET_KEY` | server only | **TIDAK** | Service role / secret key. Server only. |
-| `GROQ_API_KEY` | server only | **TIDAK** | Untuk fitur AI |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | web | Ya | Opsional, anti-bot |
-| `TURNSTILE_SECRET_KEY` | server only | **TIDAK** | Opsional |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | web | Ya | Opsional, push notif |
-| `VAPID_PRIVATE_KEY` | server only | **TIDAK** | Opsional |
-| `UPSTASH_REDIS_REST_URL` | server only | Ya (URL) | Opsional, rate limit |
-| `UPSTASH_REDIS_REST_TOKEN` | server only | **TIDAK** | Opsional |
-| `SENTRY_AUTH_TOKEN` | build only | **TIDAK** | Opsional, monitoring |
+| Variable                               | Dipakai di  | Public?   | Keterangan                              |
+| -------------------------------------- | ----------- | --------- | --------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`             | web, admin  | Ya        | `https://<project-ref>.supabase.co`     |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | web, admin  | Ya        | Publishable / anon key                  |
+| `SUPABASE_SECRET_KEY`                  | server only | **TIDAK** | Service role / secret key. Server only. |
+| `GROQ_API_KEY`                         | server only | **TIDAK** | Untuk fitur AI                          |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`       | web         | Ya        | Opsional, anti-bot                      |
+| `TURNSTILE_SECRET_KEY`                 | server only | **TIDAK** | Opsional                                |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`         | web         | Ya        | Opsional, push notif                    |
+| `VAPID_PRIVATE_KEY`                    | server only | **TIDAK** | Opsional                                |
+| `UPSTASH_REDIS_REST_URL`               | server only | Ya (URL)  | Opsional, rate limit                    |
+| `UPSTASH_REDIS_REST_TOKEN`             | server only | **TIDAK** | Opsional                                |
+| `SENTRY_AUTH_TOKEN`                    | build only  | **TIDAK** | Opsional, monitoring                    |
 
 Template sudah ada di `apps/web/.env.example` dan `apps/admin/.env.example`.
 
@@ -46,6 +46,7 @@ Template sudah ada di `apps/web/.env.example` dan `apps/admin/.env.example`.
 ## 3. Setup Supabase untuk Production
 
 ### 3a. Jalankan schema & seed
+
 Kalau project production belum punya tabel:
 
 ```bash
@@ -60,6 +61,7 @@ psql "<connection-string>" -f supabase/seed.sql
 ```
 
 ### 3b. URL Configuration (WAJIB)
+
 Dashboard Supabase → **Authentication → URL Configuration**:
 
 - **Site URL**: `https://domain-lo.com`
@@ -71,6 +73,7 @@ Dashboard Supabase → **Authentication → URL Configuration**:
 Kalau ini salah, login Google / magic link bakal balik ke localhost atau error redirect.
 
 ### 3c. Custom SMTP (WAJIB buat production)
+
 Email default Supabase dibatasi (~2/jam) dan sering gak sampai. Pakai SMTP gratis:
 
 - **Resend** (free ~100 email/hari), atau **Brevo** (free ~300/hari).
@@ -78,7 +81,9 @@ Email default Supabase dibatasi (~2/jam) dan sering gak sampai. Pakai SMTP grati
 - Set `Sender email` ke domain yang udah diverifikasi di provider SMTP.
 
 ### 3d. Aktifkan provider Google
+
 Dashboard Supabase → **Authentication → Providers → Google**:
+
 - Enable.
 - Tempel **Client ID** & **Client Secret** dari Google (langkah 4).
 - Copy **Callback URL** yang ditampilkan (bentuknya `https://<project-ref>.supabase.co/auth/v1/callback`) — dipakai di Google Console.
@@ -148,14 +153,14 @@ Alternatif hosting lain (Netlify, VPS, Docker): pastikan Node ≥ 20, jalankan `
 
 ## 8. Troubleshooting Login
 
-| Gejala | Penyebab umum | Solusi |
-| --- | --- | --- |
-| Google: "provider is not enabled" | Provider Google belum aktif | Aktifkan di Supabase → Providers → Google |
-| Google redirect error `redirect_uri_mismatch` | Redirect URI di Google salah | Pastikan ada `https://<project-ref>.supabase.co/auth/v1/callback` |
-| Balik ke localhost setelah login | Site URL / Redirect URLs salah | Perbaiki Auth → URL Configuration |
-| Magic link / email konfirmasi gak datang | SMTP default kena limit | Pasang custom SMTP (langkah 3c) |
-| Email/password gagal | Password salah / email belum konfirmasi | Reset password, cek status confirmed |
-| Login sukses tapi balik ke `/masuk` | Cookie/session tidak kebaca | Cek env `NEXT_PUBLIC_*` di hosting, redeploy |
+| Gejala                                        | Penyebab umum                           | Solusi                                                            |
+| --------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------- |
+| Google: "provider is not enabled"             | Provider Google belum aktif             | Aktifkan di Supabase → Providers → Google                         |
+| Google redirect error `redirect_uri_mismatch` | Redirect URI di Google salah            | Pastikan ada `https://<project-ref>.supabase.co/auth/v1/callback` |
+| Balik ke localhost setelah login              | Site URL / Redirect URLs salah          | Perbaiki Auth → URL Configuration                                 |
+| Magic link / email konfirmasi gak datang      | SMTP default kena limit                 | Pasang custom SMTP (langkah 3c)                                   |
+| Email/password gagal                          | Password salah / email belum konfirmasi | Reset password, cek status confirmed                              |
+| Login sukses tapi balik ke `/masuk`           | Cookie/session tidak kebaca             | Cek env `NEXT_PUBLIC_*` di hosting, redeploy                      |
 
 ---
 
@@ -166,3 +171,22 @@ Alternatif hosting lain (Netlify, VPS, Docker): pastikan Node ≥ 20, jalankan `
 - Rotate secret kalau tidak sengaja terekspos (Supabase → API → Rotate).
 - Pastikan RLS aktif di semua tabel (sudah ada di migration `20261206000200_rls.sql`).
 - Aktifkan HTTPS (otomatis di Vercel) dan isi domain production di Supabase.
+
+### 9a. Keamanan Auth Berlapis
+
+Yang sudah diterapkan di kode:
+
+- **Open redirect dicegah** — parameter `next` hanya boleh path internal (`safeNextPath`), menolak `//evil.com` dan URL absolut.
+- **Session dicek di server** — `proxy.ts` memvalidasi `getUser()` untuk semua route aplikasi, bukan sekadar cek cookie.
+- **Security headers** — `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `frame-ancestors 'none'`, HSTS (lihat `apps/web/next.config.ts`).
+- **Anti-enumerasi akun** — magic link & reset password selalu membalas pesan generik ("kalau email terdaftar…").
+- **Magic link tidak auto-signup** — `shouldCreateUser: false`; akun baru hanya lewat form Daftar.
+- **Rate limit & CAPTCHA** — didukung via Supabase. Frontend otomatis menampilkan Turnstile **jika** `NEXT_PUBLIC_TURNSTILE_SITE_KEY` diisi.
+- **Secret key tidak pernah ke client** — hanya dipakai di API route server.
+
+Yang harus diaktifkan manual saat production:
+
+1. **Aktifkan CAPTCHA di Supabase**: Authentication → Attack Protection → CAPTCHA → pilih **Cloudflare Turnstile**, isi secret key Turnstile.
+2. Isi `NEXT_PUBLIC_TURNSTILE_SITE_KEY` di hosting (site key, publik) dan `TURNSTILE_SECRET_KEY` di Supabase.
+3. Biarkan **rate limits** default Supabase auth aktif (Authentication → Rate Limits).
+4. Ganti/gunakan password manager; dorong pengguna pakai kata sandi unik.

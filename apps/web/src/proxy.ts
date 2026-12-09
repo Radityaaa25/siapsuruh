@@ -41,7 +41,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(redirect);
   }
 
-  if (user && path === "/masuk") {
+  // Biarkan halaman reset kata sandi tampil walau sesi pemulihan sudah aktif.
+  const isResetFlow = path === "/masuk" && request.nextUrl.searchParams.get("mode") === "reset";
+  if (user && path === "/masuk" && !isResetFlow) {
     const redirect = request.nextUrl.clone();
     redirect.pathname = "/beranda";
     redirect.search = "";
