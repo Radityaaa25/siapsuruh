@@ -33,9 +33,6 @@ import type {
   Profile,
 } from "@/lib/types";
 
-const DEFAULT_LAT = -6.9;
-const DEFAULT_LNG = 107.6;
-
 const TX_TITLE: Record<string, string> = {
   topup: "Top up saldo",
   escrow_lock: "Dana ditahan",
@@ -266,11 +263,9 @@ export async function loadRemoteState(
 
   let nearby: NearbyJobRow[] = [];
   try {
-    nearby = await listNearbyOfflineJobs(
-      client,
-      center?.lat ?? DEFAULT_LAT,
-      center?.lng ?? DEFAULT_LNG,
-    );
+    if (center) {
+      nearby = await listNearbyOfflineJobs(client, center.lat, center.lng);
+    }
   } catch {
     nearby = [];
   }

@@ -68,6 +68,7 @@ type DemoContextValue = {
   state: DemoState;
   hydrated: boolean;
   unread: number;
+  refresh: () => void;
   analyze: (text: string, category?: JobCategory) => Promise<AiPreview | null>;
   setDraftText: (text: string) => void;
   setDraftPhotos: (photos: string[]) => void;
@@ -189,6 +190,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener(LOCATION_CHANGED_EVENT, handleLocationChange);
     return () => window.removeEventListener(LOCATION_CHANGED_EVENT, handleLocationChange);
+  }, [refreshRemote]);
+
+  const refresh = useCallback(() => {
+    void refreshRemote();
   }, [refreshRemote]);
 
   const remoteContext = useCallback(() => {
@@ -864,6 +869,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       state,
       hydrated,
       unread,
+      refresh,
       analyze,
       setDraftText,
       setDraftPhotos,
@@ -893,6 +899,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       state,
       hydrated,
       unread,
+      refresh,
       analyze,
       setDraftText,
       setDraftPhotos,

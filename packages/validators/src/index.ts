@@ -21,6 +21,7 @@ export const JobStatus = z.enum([
   "needs_review",
   "open",
   "claimed",
+  "awaiting_payment",
   "funded",
   "in_progress",
   "submitted",

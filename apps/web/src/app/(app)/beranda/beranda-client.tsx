@@ -16,7 +16,7 @@ export function BerandaClient() {
   const { state, unread } = useDemo();
   const { location, setLocation, requestGps } = useUserLocation();
   const feedAnchorRef = useRef<HTMLDivElement>(null);
-  const [radius, setRadius] = useState("1 km");
+  const [radius, setRadius] = useState("2 km");
   const [tab, setTab] = useState("terdekat");
   const [pickerOpen, setPickerOpen] = useState(false);
 

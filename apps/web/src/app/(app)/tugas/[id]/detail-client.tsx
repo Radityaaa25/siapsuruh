@@ -78,6 +78,9 @@ export function TugasDetailClient() {
     completed: { label: "Lihat Ringkasan", href: `/tugas/${job.id}/selesai`, icon: "check-circle" },
     disputed: { label: "Lihat Sengketa", href: `/tugas/${job.id}/sengketa`, icon: "gavel" },
     claimed: { label: "Buka Chat", href: `/tugas/${job.id}/chat`, icon: "message" },
+    awaiting_payment: isRequester
+      ? { label: "Bayar Sekarang", href: `/tugas/${job.id}/bayar`, icon: "wallet" }
+      : { label: "Menunggu Pembayaran", href: `/tugas/${job.id}/chat`, icon: "clock" },
     funded: { label: "Buka Chat", href: `/tugas/${job.id}/chat`, icon: "message" },
     cancelled: { label: "Kembali", href: "/beranda", icon: "arrow-left" },
     expired: { label: "Kembali", href: "/beranda", icon: "arrow-left" },
@@ -95,8 +98,13 @@ export function TugasDetailClient() {
       toast.error("Tugas tidak tersedia.");
       return;
     }
-    toast.success("Tugas diambil. Dana dikunci di escrow.");
-    router.push(`/tugas/${id}/chat`);
+    if (claimed.paymentMethod === "cod") {
+      toast.success("Tugas COD diambil. Bayar tunai saat selesai.");
+      router.push(`/tugas/${id}/chat`);
+      return;
+    }
+    toast.success("Tugas diambil. Selesaikan pembayaran untuk mulai.");
+    router.push(`/tugas/${id}/bayar`);
   }
 
   return (
