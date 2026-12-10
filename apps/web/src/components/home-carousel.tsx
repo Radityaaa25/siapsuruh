@@ -113,47 +113,53 @@ export function HomeCarousel() {
 
   return (
     <section className="home-carousel mb-16" aria-label="Ide tugas di sekitarmu">
-      <div className="home-carousel-track" ref={trackRef}>
-        {SLIDES.map((s, i) => (
-          <Link key={s.slug} href="/tugas/baru" className="home-carousel-slide">
-            <picture>
-              <source
-                type="image/avif"
-                srcSet={`/images/home/${s.slug}-480.avif 480w, /images/home/${s.slug}-1200.avif 1200w`}
-                sizes={SIZES}
-              />
-              <source
-                type="image/webp"
-                srcSet={`/images/home/${s.slug}-480.webp 480w, /images/home/${s.slug}-1200.webp 1200w`}
-                sizes={SIZES}
-              />
-              <img
-                src={`/images/home/${s.slug}-1200.webp`}
-                alt={s.alt}
-                width={1200}
-                height={675}
-                loading={i === 0 ? "eager" : "lazy"}
-                fetchPriority={i === 0 ? "high" : undefined}
-              />
-            </picture>
-            <div className="home-carousel-caption">
-              <span className="home-carousel-title">{s.title}</span>
-              <span className="home-carousel-text">{s.text}</span>
-            </div>
-          </Link>
-        ))}
+      <div className="home-carousel-head">
+        <h2 className="home-carousel-heading">Ide tugas untukmu</h2>
+        <span className="home-carousel-hint">Geser</span>
       </div>
-      <div className="home-carousel-dots">
-        {SLIDES.map((s, i) => (
-          <button
-            key={s.slug}
-            type="button"
-            aria-label={`Slide ${i + 1}: ${s.title}`}
-            aria-current={active === i}
-            className={active === i ? "is-active" : ""}
-            onClick={() => goTo(i)}
-          />
-        ))}
+      <div className="home-carousel-viewport">
+        <div className="home-carousel-track" ref={trackRef}>
+          {SLIDES.map((s, i) => (
+            <Link key={s.slug} href="/tugas/baru" className="home-carousel-slide">
+              <picture>
+                <source
+                  type="image/avif"
+                  srcSet={`/images/home/${s.slug}-480.avif 480w, /images/home/${s.slug}-1200.avif 1200w`}
+                  sizes={SIZES}
+                />
+                <source
+                  type="image/webp"
+                  srcSet={`/images/home/${s.slug}-480.webp 480w, /images/home/${s.slug}-1200.webp 1200w`}
+                  sizes={SIZES}
+                />
+                <img
+                  src={`/images/home/${s.slug}-1200.webp`}
+                  alt={s.alt}
+                  width={1200}
+                  height={675}
+                  loading={i === 0 ? "eager" : "lazy"}
+                  fetchPriority={i === 0 ? "high" : undefined}
+                />
+              </picture>
+              <div className="home-carousel-caption">
+                <span className="home-carousel-title">{s.title}</span>
+                <span className="home-carousel-text">{s.text}</span>
+              </div>
+            </Link>
+          ))}
+        </div>
+        <div className="home-carousel-dots">
+          {SLIDES.map((s, i) => (
+            <button
+              key={s.slug}
+              type="button"
+              aria-label={`Slide ${i + 1}: ${s.title}`}
+              aria-current={active === i}
+              className={active === i ? "is-active" : ""}
+              onClick={() => goTo(i)}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );

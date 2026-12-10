@@ -14,6 +14,15 @@ export function BerandaClient() {
   const [radius, setRadius] = useState("1 km");
   const [tab, setTab] = useState("terdekat");
 
+  const firstName = state.profile.name.split(" ")[0];
+  const initials = state.profile.name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+
   const nearby = useMemo(
     () => state.feed.filter((job) => job.status === "open" && job.mode === "offline"),
     [state.feed],
@@ -25,31 +34,56 @@ export function BerandaClient() {
 
   return (
     <>
-      <div className="topbar">
-        <div>
-          <div className="topbar-title">Halo, {state.profile.name.split(" ")[0]}</div>
-          <button
-            type="button"
-            className="row gap-4 tiny"
-            style={{ border: 0, background: "transparent", padding: 0, color: "var(--muted)" }}
-            onClick={() => toast.info("Pilih area lain akan tersedia lewat peta.")}
-          >
-            <Icon name="map-pin" className="icon--sm" /> Dago, Bandung{" "}
-            <Icon name="chevron-down" className="icon--sm" />
-          </button>
+      <div className="home-top">
+        <div className="home-top-decor" aria-hidden="true">
+          <span className="deco deco--butter" />
+          <span className="deco deco--sky" />
+          <span className="deco deco--ring" />
+          <span className="deco deco--ring-sm" />
+          <span className="deco deco--dots" />
+          <span className="deco deco--plus">+</span>
+          <span className="deco deco--arc" />
         </div>
-        <div className="row gap-8">
-          <Link className="balance-chip" href="/dompet">
-            <Icon name="wallet" /> <span>{formatRupiah(state.balance)}</span>
-          </Link>
-          <Link className="icon-btn" href="/notifikasi" aria-label="Notifikasi">
-            <Icon name="bell" />
-            <span className="dot-alert" />
-          </Link>
+        <div className="home-top-inner">
+          <div className="home-head">
+            <div className="home-head-top">
+              <div className="home-who">
+                <span className="home-avatar" aria-hidden="true">
+                  {initials}
+                </span>
+                <div className="home-who-text">
+                  <div className="home-hi">Halo, {firstName}</div>
+                  <div className="home-sub">Mau dibantu apa hari ini?</div>
+                </div>
+              </div>
+              <Link className="icon-btn icon-btn--bell" href="/notifikasi" aria-label="Notifikasi">
+                <Icon name="bell" />
+                <span className="dot-alert" />
+              </Link>
+            </div>
+            <div className="home-head-sub">
+              <button
+                type="button"
+                className="home-loc"
+                onClick={() => toast.info("Pilih area lain akan tersedia lewat peta.")}
+              >
+                <Icon name="map-pin" className="icon--sm" />
+                <span>Dago, Bandung</span>
+                <Icon name="chevron-down" className="icon--sm" />
+              </button>
+              <Link className="balance-chip balance-chip--gold" href="/dompet">
+                <Icon name="wallet" />
+                <span className="balance-chip-txt">
+                  <span className="balance-chip-label">Saldo</span>
+                  <span className="balance-chip-value">{formatRupiah(state.balance)}</span>
+                </span>
+              </Link>
+            </div>
+          </div>
+
+          <HomeCarousel />
         </div>
       </div>
-
-      <HomeCarousel />
 
       <div
         className="card card--pad mb-16"
@@ -153,50 +187,61 @@ export function BerandaClient() {
             </div>
 
             <aside className="stack sticky-col">
-              <Card className="card--pad">
+              <Card className="card--pad summary-card">
                 <div className="card-head">
-                  <h2>Ringkasan kamu</h2>
+                  <div className="summary-title">
+                    <span className="summary-title-ico" aria-hidden="true">
+                      <Icon name="sparkles" />
+                    </span>
+                    <h2>Ringkasan kamu</h2>
+                  </div>
                   <Badge variant="silver">{state.profile.level}</Badge>
                 </div>
-                <div className="stat-grid">
-                  <div className="stat">
+                <div className="stat-grid summary-stats">
+                  <div className="stat stat--rating">
+                    <span className="stat-ico" aria-hidden="true">
+                      <Icon name="star-fill" />
+                    </span>
                     <div className="stat-value">{state.profile.rating.toLocaleString("id-ID")}</div>
                     <div className="stat-label">Rating</div>
                   </div>
-                  <div className="stat">
+                  <div className="stat stat--done">
+                    <span className="stat-ico" aria-hidden="true">
+                      <Icon name="check-circle" />
+                    </span>
                     <div className="stat-value">{state.profile.completed}</div>
                     <div className="stat-label">Selesai</div>
                   </div>
-                  <div className="stat">
+                  <div className="stat stat--success">
+                    <span className="stat-ico" aria-hidden="true">
+                      <Icon name="trending-up" />
+                    </span>
                     <div className="stat-value">{state.profile.completionRate}%</div>
                     <div className="stat-label">Sukses</div>
                   </div>
                 </div>
-                <div className="divider" />
-                <div className="row--between">
-                  <div className="row gap-8">
-                    <span
-                      className="job-icon"
-                      style={{
-                        width: 36,
-                        height: 36,
-                        background: "var(--tier-gold-container)",
-                        color: "var(--tier-gold)",
-                      }}
-                    >
-                      <Icon name="star-fill" />
-                    </span>
-                    <div>
-                      <div className="strong" style={{ fontSize: 14 }}>
-                        Poin kamu
-                      </div>
-                      <div className="tiny">Bisa ditukar jadi saldo</div>
-                    </div>
-                  </div>
-                  <span className="strong" style={{ color: "var(--tier-gold)" }}>
-                    {state.points}
-                  </span>
+                <div className="success-meter" aria-hidden="true">
+                  <span style={{ width: `${state.profile.completionRate}%` }} />
                 </div>
+                <p className="summary-note">
+                  {state.profile.completionRate >= 90
+                    ? "Kerja rapi! Pertahankan tingkat suksesmu."
+                    : "Selesaikan tugas tepat waktu untuk menaikkan tingkat sukses."}
+                </p>
+                <div className="divider" />
+                <Link className="summary-points" href="/dompet">
+                  <span className="summary-points-ico" aria-hidden="true">
+                    <Icon name="star-fill" />
+                  </span>
+                  <span className="summary-points-text">
+                    <span className="strong">Poin kamu</span>
+                    <span className="tiny">Bisa ditukar jadi saldo</span>
+                  </span>
+                  <span className="summary-points-value">
+                    {state.points}
+                    <Icon name="arrow-right" className="icon--sm" />
+                  </span>
+                </Link>
               </Card>
 
               <Card
