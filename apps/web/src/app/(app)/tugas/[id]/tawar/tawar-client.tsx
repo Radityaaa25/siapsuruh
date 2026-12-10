@@ -53,7 +53,7 @@ export function TawarClient() {
       return;
     }
     makeOffer(id, amount, message.trim());
-    toast.success("Tawaran terkirim. Menunggu jawaban peminta.");
+    toast.success("Tawaran terkirim. Menunggu jawaban requester.");
     router.push(`/tugas/${id}/chat`);
   }
 
@@ -210,7 +210,7 @@ export function TawarClient() {
         <div className="notice notice--info">
           <Icon name="info" />
           <span>
-            Maksimal 3 putaran tawar-menawar. Tawaran yang diterima langsung mengunci dana Peminta
+            Maksimal 3 putaran tawar-menawar. Tawaran yang diterima langsung mengunci dana Requester
             di escrow.
           </span>
         </div>
@@ -226,7 +226,7 @@ export function TawarClient() {
             <span style={{ width: "80%", background: "var(--success)" }} />
           </div>
           <p className="tiny mt-8">
-            Peminta perlu menyetujui tawaran ini sebelum kamu bisa check-in.
+            Requester perlu menyetujui tawaran ini sebelum kamu bisa check-in.
           </p>
         </Card>
       </form>

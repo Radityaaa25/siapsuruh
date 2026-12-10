@@ -9,6 +9,8 @@ export type Job = {
   category: JobCategory;
   mode: JobMode;
   status: JobStatus;
+  paymentMethod?: "escrow" | "cod";
+  commission?: number;
   price: number;
   points: number;
   distanceM: number;
@@ -87,6 +89,7 @@ export type DraftPreview = {
   preview: AiPreview | null;
   loading: boolean;
   category?: JobCategory;
+  paymentMethod?: "escrow" | "cod";
   photos?: string[];
   error?: string;
 };

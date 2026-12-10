@@ -16,7 +16,7 @@ function unwrap<T>(result: { data: T; error: { message: string } | null }): T {
 }
 
 const JOB_COLUMNS =
-  "id,requester_id,solver_id,title,raw_description,job_mode,category,area_label,price_idr,agreed_price_idr,reward_points_offer,ai_checklist,checklist_state,ai_meta,status,created_at,submitted_at,completed_at";
+  "id,requester_id,solver_id,title,raw_description,job_mode,category,area_label,price_idr,agreed_price_idr,reward_points_offer,ai_checklist,checklist_state,ai_meta,payment_method,commission_idr,status,created_at,submitted_at,completed_at";
 
 export async function getCurrentUserId(client: SupabaseClient): Promise<string | null> {
   const { data } = await client.auth.getUser();
@@ -37,7 +37,7 @@ export async function getAccount(client: SupabaseClient, userId: string) {
   return unwrap(
     await client
       .from("user_accounts")
-      .select("user_id,wallet_balance_idr,escrow_balance_idr,reward_points")
+      .select("user_id,wallet_balance_idr,escrow_balance_idr,reward_points,cod_debt_idr")
       .eq("user_id", userId)
       .maybeSingle<AccountRow>(),
   );

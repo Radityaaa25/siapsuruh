@@ -24,7 +24,7 @@ const SLIDES = [
     eyebrow: "Dana aman di escrow",
     title: "Dibayar setelah pekerjaan beres.",
     description:
-      "Dana peminta dikunci di escrow. Upah cair ke dompetmu begitu bukti tugas disetujui. Tenang untuk kedua pihak.",
+      "Dana requester dikunci di escrow. Upah cair ke dompetmu begitu bukti tugas disetujui. Tenang untuk kedua pihak.",
   },
 ] as const;
 

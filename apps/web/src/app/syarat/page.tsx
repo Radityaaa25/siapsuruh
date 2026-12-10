@@ -32,7 +32,7 @@ export default function SyaratPage() {
         </h1>
         <p className="mt-8">
           Dengan memakai Siapsuruh, kamu menyetujui ketentuan berikut. Siapsuruh adalah marketplace
-          perantara antara Peminta dan Pengerja.
+          perantara antara Requester dan Solver.
         </p>
 
         <h2>1. Kelayakan akun</h2>
@@ -55,16 +55,16 @@ export default function SyaratPage() {
 
         <h2>3. Escrow dan pembayaran</h2>
         <p>
-          Dana Peminta dikunci di escrow setelah tugas diambil Pengerja. Upah dicairkan setelah
-          Peminta mengonfirmasi, atau otomatis setelah 24 jam tanpa respons. Biaya platform
+          Dana Requester dikunci di escrow setelah tugas diambil Solver. Upah dicairkan setelah
+          Requester mengonfirmasi, atau otomatis setelah 24 jam tanpa respons. Biaya platform
           mengikuti pengaturan yang berlaku dan selalu ditampilkan sebelum konfirmasi.
         </p>
 
         <h2>4. Pembatalan</h2>
         <p>
-          Sebelum check-in, dana dikembalikan penuh. Setelah check-in, Pengerja menerima kompensasi
-          20% (maks Rp15.000) dan sisanya kembali ke Peminta. Pembatalan berulang dapat memengaruhi
-          reputasi.
+          Sebelum check-in, dana dikembalikan penuh. Setelah check-in, Solver menerima kompensasi
+          20% (maks Rp15.000) dan sisanya kembali ke Requester. Pembatalan berulang dapat
+          memengaruhi reputasi.
         </p>
 
         <h2>5. Rating dan sengketa</h2>

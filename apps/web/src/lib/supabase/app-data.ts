@@ -141,7 +141,7 @@ function mapJob(
   row: JobRow,
   opts: { userId: string; profile?: ProfileRow; distanceM?: number },
 ): Job {
-  const posterName = opts.profile?.full_name ?? "Peminta";
+  const posterName = opts.profile?.full_name ?? "Requester";
   const rating =
     opts.profile?.avg_rating === null || opts.profile?.avg_rating === undefined
       ? 0
@@ -155,6 +155,8 @@ function mapJob(
     category: row.category as JobCategory,
     mode: row.job_mode as JobMode,
     status,
+    paymentMethod: row.payment_method ?? "escrow",
+    commission: num(row.commission_idr),
     price: num(row.agreed_price_idr ?? row.price_idr),
     points: row.reward_points_offer,
     distanceM: Math.round(opts.distanceM ?? 0),

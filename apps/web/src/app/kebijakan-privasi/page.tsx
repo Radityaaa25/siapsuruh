@@ -62,7 +62,7 @@ export default function PrivasiPage() {
         <h2>4. Lokasi dan privasi</h2>
         <p>
           Lokasi persis tidak pernah ditampilkan di feed publik. Akses lokasi persis dibatasi untuk
-          Peminta dan Pengerja terpilih, dan hanya saat status tugas mengizinkan. Kamu dapat menolak
+          Requester dan Solver terpilih, dan hanya saat status tugas mengizinkan. Kamu dapat menolak
           izin lokasi; tugas online tetap bisa digunakan.
         </p>
 

@@ -25,9 +25,15 @@ export function JobCard({ job, href, distanceM }: { job: Job; href?: string; dis
         >
           {job.mode === "online" ? "Online" : "Offline"}
         </Badge>
-        <Badge variant="success" icon="shield-check">
-          Escrow Aman
-        </Badge>
+        {job.paymentMethod === "cod" ? (
+          <Badge variant="warning" icon="wallet">
+            COD
+          </Badge>
+        ) : (
+          <Badge variant="success" icon="shield-check">
+            Escrow Aman
+          </Badge>
+        )}
         <span className="tiny">{job.postedAt}</span>
       </div>
       <div className="job-title-row">

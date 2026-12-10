@@ -263,7 +263,7 @@ export function ChatClient() {
         <Icon name="shield-check" />
         <span>
           <strong>Dana {formatRupiah(job.price)} terkunci di escrow.</strong> Upah cair setelah
-          pekerjaan dikonfirmasi Peminta.
+          pekerjaan dikonfirmasi Requester.
         </span>
       </div>
 
@@ -336,7 +336,7 @@ export function ChatClient() {
               </span>
             </div>
             <p className="tiny" style={{ lineHeight: 1.55 }}>
-              Alamat persis hanya terbuka untuk kamu dan Peminta. Jangan sebarkan ke pihak lain.
+              Alamat persis hanya terbuka untuk kamu dan Requester. Jangan sebarkan ke pihak lain.
             </p>
           </Card>
         </aside>

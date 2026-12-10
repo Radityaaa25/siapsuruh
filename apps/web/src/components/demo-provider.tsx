@@ -62,6 +62,7 @@ function activeCenter() {
 }
 
 type PublishLocation = { label: string; lat: number; lng: number };
+type PaymentMethod = "escrow" | "cod";
 
 type DemoContextValue = {
   state: DemoState;
@@ -70,8 +71,14 @@ type DemoContextValue = {
   analyze: (text: string, category?: JobCategory) => Promise<AiPreview | null>;
   setDraftText: (text: string) => void;
   setDraftPhotos: (photos: string[]) => void;
+  setDraftPayment: (method: PaymentMethod) => void;
   clearDraft: () => void;
-  publishJob: (preview: AiPreview, text: string, location?: PublishLocation) => Promise<Job>;
+  publishJob: (
+    preview: AiPreview,
+    text: string,
+    location?: PublishLocation,
+    paymentMethod?: PaymentMethod,
+  ) => Promise<Job>;
   claimJob: (id: string) => Job | undefined;
   makeOffer: (jobId: string, amount: number, message: string) => void;
   sendMessage: (jobId: string, text: string) => void;
@@ -258,12 +265,21 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, draft: { ...prev.draft, photos } }));
   }, []);
 
+  const setDraftPayment = useCallback((method: PaymentMethod) => {
+    setState((prev) => ({ ...prev, draft: { ...prev.draft, paymentMethod: method } }));
+  }, []);
+
   const clearDraft = useCallback(() => {
     setState((prev) => ({ ...prev, draft: seedState.draft }));
   }, []);
 
   const publishJob = useCallback(
-    async (preview: AiPreview, text: string, location?: PublishLocation) => {
+    async (
+      preview: AiPreview,
+      text: string,
+      location?: PublishLocation,
+      paymentMethod: PaymentMethod = "escrow",
+    ) => {
       const price = Math.round((preview.priceMin + preview.priceMax) / 2_000) * 1_000;
       const points = rewardPoints(preview.estimatedMinutes);
       const base: Omit<Job, "id"> = {
@@ -274,6 +290,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         status: "open",
         price,
         points,
+        paymentMethod,
+        commission: paymentMethod === "cod" ? Math.round(price * 0.1) : 0,
         distanceM: 300,
         location: location?.label ?? "Dago, Bandung",
         area: location?.label ?? "Dago, Bandung",
@@ -301,6 +319,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             preview,
             description: text,
             location,
+            paymentMethod,
             photos: state.draft.photos,
           }),
         });
@@ -424,7 +443,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           {
             id: uid("notif"),
             title: "Tawaran terkirim",
-            body: `Tawaran ${new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(amount)} menunggu jawaban peminta.`,
+            body: `Tawaran ${new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(amount)} menunggu jawaban requester.`,
             time: "Baru saja",
             icon: "handshake",
             tone: "primary",
@@ -554,7 +573,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           {
             id: uid("notif"),
             title: "Bukti terkirim",
-            body: "Peminta tugas akan meninjau bukti pekerjaanmu. Dana tetap aman di escrow.",
+            body: "Requester tugas akan meninjau bukti pekerjaanmu. Dana tetap aman di escrow.",
             time: "Baru saja",
             icon: "upload-file",
             tone: "info",
@@ -848,6 +867,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       analyze,
       setDraftText,
       setDraftPhotos,
+      setDraftPayment,
       clearDraft,
       publishJob,
       claimJob,
@@ -876,6 +896,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       analyze,
       setDraftText,
       setDraftPhotos,
+      setDraftPayment,
       clearDraft,
       publishJob,
       claimJob,

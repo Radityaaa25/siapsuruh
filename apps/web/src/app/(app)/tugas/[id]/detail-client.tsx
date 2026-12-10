@@ -141,9 +141,15 @@ export function TugasDetailClient() {
               <Badge variant="warning" icon="map-pin">
                 {job.mode === "offline" ? "Offline" : "Online"}
               </Badge>
-              <Badge variant="success" icon="shield-check">
-                Escrow Aman
-              </Badge>
+              {job.paymentMethod === "cod" ? (
+                <Badge variant="warning" icon="wallet">
+                  COD 10%
+                </Badge>
+              ) : (
+                <Badge variant="success" icon="shield-check">
+                  Escrow Aman
+                </Badge>
+              )}
               <Badge variant="gold" icon="star-fill">
                 +{job.points} poin
               </Badge>
@@ -252,7 +258,7 @@ export function TugasDetailClient() {
         <aside className="stack-lg sticky-col">
           <Card className="card--pad">
             <div className="card-head">
-              <h2>Peminta</h2>
+              <h2>Requester</h2>
               <Badge variant="silver">Silver</Badge>
             </div>
             <div className="row gap-12">
@@ -288,8 +294,8 @@ export function TugasDetailClient() {
             </div>
             <p className="tiny" style={{ color: "var(--on-primary-soft)", lineHeight: 1.55 }}>
               {isRequester
-                ? `Dana ${formatRupiah(job.price)} akan dikunci di escrow saat Pengerja mengambil tugas. Upah cair setelah kamu mengonfirmasi hasil kerja.`
-                : `Dana ${formatRupiah(job.price)} dari Peminta akan dikunci di escrow setelah kamu mengambil tugas. Upah cair setelah pekerjaan dikonfirmasi.`}
+                ? `Dana ${formatRupiah(job.price)} akan dikunci di escrow saat Solver mengambil tugas. Upah cair setelah kamu mengonfirmasi hasil kerja.`
+                : `Dana ${formatRupiah(job.price)} dari Requester akan dikunci di escrow setelah kamu mengambil tugas. Upah cair setelah pekerjaan dikonfirmasi.`}
             </p>
           </Card>
 
@@ -299,7 +305,7 @@ export function TugasDetailClient() {
                 <Icon name="sparkles" />
               </span>
               <span className="strong" style={{ fontSize: 14 }}>
-                {isRequester ? "Tips untuk Peminta" : "Tips diterima"}
+                {isRequester ? "Tips untuk Requester" : "Tips diterima"}
               </span>
             </div>
             <ul className="checklist checklist--readonly" style={{ fontSize: 13 }}>
@@ -310,7 +316,7 @@ export function TugasDetailClient() {
                       <Icon name="check" />
                     </span>
                     <span className="check-label">
-                      Pilih Pengerja dengan rating dan ulasan yang baik
+                      Pilih Solver dengan rating dan ulasan yang baik
                     </span>
                   </li>
                   <li>
@@ -318,7 +324,7 @@ export function TugasDetailClient() {
                       <Icon name="check" />
                     </span>
                     <span className="check-label">
-                      Konfirmasi detail lewat chat sebelum Pengerja check-in
+                      Konfirmasi detail lewat chat sebelum Solver check-in
                     </span>
                   </li>
                 </>

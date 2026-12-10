@@ -27,7 +27,8 @@ async function photoToDataUrl(file: File) {
 }
 
 export function PostingClient() {
-  const { state, hydrated, analyze, setDraftText, setDraftPhotos, clearDraft } = useDemo();
+  const { state, hydrated, analyze, setDraftText, setDraftPhotos, setDraftPayment, clearDraft } =
+    useDemo();
   const { location, setLocation, requestGps } = useUserLocation();
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(state.draft.text);
@@ -38,6 +39,7 @@ export function PostingClient() {
   const [rejected, setRejected] = useState<string | null>(null);
   const router = useRouter();
   const photos = state.draft.photos ?? [];
+  const paymentMethod = state.draft.paymentMethod ?? "escrow";
 
   useEffect(() => {
     if (!hydrated) return;
@@ -250,6 +252,49 @@ export function PostingClient() {
           <div className="row gap-10">
             <span
               className="job-icon"
+              style={{ background: "var(--warning-container)", color: "var(--warning)" }}
+            >
+              <Icon name="wallet" />
+            </span>
+            <div className="grow">
+              <div className="strong" style={{ fontSize: 14 }}>
+                Metode pembayaran
+              </div>
+              <p className="tiny mt-2">
+                {paymentMethod === "cod"
+                  ? "COD: requester bayar tunai saat selesai. Solver kena komisi 10%."
+                  : "Escrow: dana aman, cair setelah tugas selesai."}
+              </p>
+            </div>
+          </div>
+          <div className="chip-row mt-8">
+            <button
+              type="button"
+              className={`chip${paymentMethod === "escrow" ? " is-active" : ""}`}
+              onClick={() => setDraftPayment("escrow")}
+            >
+              <Icon name="shield-check" /> Escrow
+            </button>
+            <button
+              type="button"
+              className={`chip${paymentMethod === "cod" ? " is-active" : ""}`}
+              onClick={() => setDraftPayment("cod")}
+            >
+              <Icon name="wallet" /> COD
+            </button>
+          </div>
+          {paymentMethod === "cod" ? (
+            <p className="tiny mt-8">
+              COD: offline, Rp10.000–Rp500.000, butuh email terverifikasi, umur akun cukup, dan
+              komisi 10% (bisa jadi utang maks Rp100.000).
+            </p>
+          ) : null}
+        </Card>
+
+        <Card className="card--pad">
+          <div className="row gap-10">
+            <span
+              className="job-icon"
               style={{ background: "var(--info-container)", color: "var(--info)" }}
             >
               <Icon name="map-pin" />
@@ -285,7 +330,7 @@ export function PostingClient() {
               <p className="tiny mt-2">
                 Saldo kamu{" "}
                 <strong style={{ color: "var(--text)" }}>{formatRupiah(state.balance)}</strong>.
-                Dana dikunci di escrow setelah Pengerja mengambil tugas, bukan saat publish.
+                Dana dikunci di escrow setelah Solver mengambil tugas, bukan saat publish.
               </p>
             </div>
           </div>

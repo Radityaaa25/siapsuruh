@@ -24,6 +24,7 @@ export async function POST(request: Request) {
     preview?: Record<string, unknown>;
     description?: string;
     location?: string | { label?: string; lat?: number; lng?: number };
+    paymentMethod?: "escrow" | "cod";
     photos?: string[];
   };
   if (!input.preview || !input.description) {
@@ -41,6 +42,7 @@ export async function POST(request: Request) {
     locationLabel: place?.label,
     lat,
     lng,
+    paymentMethod: input.paymentMethod ?? "escrow",
   });
   if (!parsed.success) {
     return NextResponse.json(
@@ -95,6 +97,7 @@ export async function POST(request: Request) {
       area_label: job.locationLabel ?? "Bandung",
       checklist: job.checklist,
       ai_meta: aiMeta,
+      payment_method: job.paymentMethod,
     },
     p_audit: { ...auditBase, decision: "ok" },
   });

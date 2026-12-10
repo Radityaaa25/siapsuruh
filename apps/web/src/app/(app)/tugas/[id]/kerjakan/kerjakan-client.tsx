@@ -56,7 +56,7 @@ export function KerjakanClient() {
       return;
     }
     submitProof(id);
-    toast.success("Bukti terkirim. Menunggu konfirmasi Peminta.");
+    toast.success("Bukti terkirim. Menunggu konfirmasi Requester.");
     router.push(`/tugas/${id}/tinjau`);
   }
 
@@ -154,7 +154,7 @@ export function KerjakanClient() {
         </Badge>
       </div>
       <p className="small muted mb-12">
-        Unggah file final. Pengerja online tidak memerlukan check-in GPS.
+        Unggah file final. Solver online tidak memerlukan check-in GPS.
       </p>
       <label
         className="camera-box"
@@ -198,7 +198,7 @@ export function KerjakanClient() {
       ))}
       <div className="notice notice--info mt-12" style={{ fontSize: 12.5 }}>
         <Icon name="lock" />
-        <span>Pratinjau hasil kerja diberi watermark sampai Peminta mengonfirmasi.</span>
+        <span>Pratinjau hasil kerja diberi watermark sampai Requester mengonfirmasi.</span>
       </div>
     </Card>
   );
@@ -232,7 +232,7 @@ export function KerjakanClient() {
               ? "Tugas ini sudah selesai."
               : status === "disputed"
                 ? "Tugas ini sedang dalam sengketa."
-                : "Bukti sudah dikirim dan sedang menunggu konfirmasi Peminta."}
+                : "Bukti sudah dikirim dan sedang menunggu konfirmasi Requester."}
           </span>
         </div>
       ) : null}

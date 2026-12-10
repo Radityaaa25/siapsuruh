@@ -181,11 +181,11 @@ export function DompetClient() {
             <div className="stack-sm">
               <div className="row gap-10">
                 <Badge variant="info">1</Badge>
-                <span className="small">Dana Peminta dikunci saat tugas diambil Pengerja.</span>
+                <span className="small">Dana Requester dikunci saat tugas diambil Solver.</span>
               </div>
               <div className="row gap-10">
                 <Badge variant="info">2</Badge>
-                <span className="small">Dana tetap aman sampai Peminta konfirmasi selesai.</span>
+                <span className="small">Dana tetap aman sampai Requester konfirmasi selesai.</span>
               </div>
               <div className="row gap-10">
                 <Badge variant="info">3</Badge>

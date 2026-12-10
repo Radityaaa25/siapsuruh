@@ -20,6 +20,7 @@ create table auth.users (
   email text,
   raw_user_meta_data jsonb not null default '{}'::jsonb,
   raw_app_meta_data jsonb not null default '{}'::jsonb,
+  email_confirmed_at timestamptz default now(),
   created_at timestamptz not null default now()
 );
 create or replace function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('jj.uid', true), '')::uuid $$;
@@ -76,7 +77,7 @@ async function createUser(email, name) {
   );
   return r.id;
 }
-async function createJob(requester, title, price) {
+async function createJob(requester, title, price, payment = "escrow") {
   const created = await one("select public.internal_create_job($1, $2::jsonb, $3::jsonb) as id", [
     requester,
     JSON.stringify({
@@ -91,6 +92,7 @@ async function createJob(requester, title, price) {
       area_label: "Dago",
       checklist: [{ label: "Kerjakan", done: false }],
       ai_meta: { source: "fallback" },
+      payment_method: payment,
     }),
     JSON.stringify({ input_hash: "h1", model: "fallback", decision: "ok" }),
   ]);
@@ -317,6 +319,65 @@ async function main() {
   );
   assert("wallet after withdraw", String(afterWd.wallet_balance_idr), "68000");
 
+  // --- COD: commission becomes debt when wallet empty, then auto-settles
+  await q(
+    "update public.app_settings set value = '0'::jsonb where key = 'cod_min_account_age_days'",
+  );
+  await q(
+    "update public.user_accounts set wallet_balance_idr = 0, escrow_balance_idr = 0, cod_debt_idr = 0 where user_id = $1",
+    [solver],
+  );
+  const codJob = await createJob(requester, "Beli galon", 20000, "cod");
+  await setActor(solver);
+  const codClaim = await one("select * from public.claim_job($1)", [codJob]);
+  assert("cod claim status", codClaim.status, "in_progress");
+  await addProof(codJob, solver);
+  assert(
+    "cod submit",
+    await one("select public.submit_job($1, null) as s", [codJob]).then((r) => r.s),
+    "submitted",
+  );
+  await setActor(requester);
+  assert(
+    "cod confirm",
+    await one("select public.confirm_job($1) as s", [codJob]).then((r) => r.s),
+    "completed",
+  );
+  const codAcct = await one(
+    "select wallet_balance_idr, cod_debt_idr, reward_points from public.user_accounts where user_id = $1",
+    [solver],
+  );
+  assert(
+    "cod debt",
+    [String(codAcct.wallet_balance_idr), String(codAcct.cod_debt_idr), codAcct.reward_points],
+    ["0", "2000", 510],
+  );
+  const codJobRow = await one(
+    "select status, commission_idr from public.micro_jobs where id = $1",
+    [codJob],
+  );
+  assert(
+    "cod job row",
+    [codJobRow.status, String(codJobRow.commission_idr)],
+    ["completed", "2000"],
+  );
+  await q("update public.user_accounts set reward_points = 1000 where user_id = $1", [solver]);
+  await setActor(solver);
+  assert(
+    "cod redeem settles debt",
+    String(await one("select public.redeem_points($1) as v", [500]).then((r) => r.v)),
+    "3000",
+  );
+  const codSettled = await one(
+    "select wallet_balance_idr, cod_debt_idr from public.user_accounts where user_id = $1",
+    [solver],
+  );
+  assert(
+    "cod settled",
+    [String(codSettled.wallet_balance_idr), String(codSettled.cod_debt_idr)],
+    ["3000", "0"],
+  );
+
   // --- offer flow: counter offer accepted
   await q("update public.user_accounts set wallet_balance_idr = 100000 where user_id = $1", [
     requester,
@@ -391,7 +452,7 @@ async function main() {
     await countAs(outsider, "aal1", "micro_jobs", "where status <> 'open'"),
     0,
   );
-  assert("requester sees all own jobs", await countAs(requester, "aal1", "micro_jobs"), 5);
+  assert("requester sees all own jobs", await countAs(requester, "aal1", "micro_jobs"), 6);
   assert(
     "requester sees own ledger only",
     await asRole(
@@ -402,13 +463,13 @@ async function main() {
     ).then((r) => r.n),
     0,
   );
-  assert("solver sees own jobs plus open feed", await countAs(solver, "aal1", "micro_jobs"), 5);
+  assert("solver sees own jobs plus open feed", await countAs(solver, "aal1", "micro_jobs"), 6);
   assert(
     "admin aal1 is not admin",
     await countAs(admin, "aal1", "micro_jobs", "where status <> 'open'"),
     0,
   );
-  assert("admin aal2 sees all jobs", await countAs(admin, "aal2", "micro_jobs"), 5);
+  assert("admin aal2 sees all jobs", await countAs(admin, "aal2", "micro_jobs"), 6);
   assert("admin aal2 sees all accounts", await countAs(admin, "aal2", "user_accounts"), 5);
   assert("profiles readable by all signed in", await countAs(outsider, "aal1", "user_profiles"), 5);
 

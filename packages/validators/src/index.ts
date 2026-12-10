@@ -85,6 +85,7 @@ export const PublishJob = z.object({
   locationLabel: z.string().max(160).optional(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
+  paymentMethod: z.enum(["escrow", "cod"]).default("escrow"),
   aiPreview: AiPreview.optional(),
 });
 export type PublishJob = z.infer<typeof PublishJob>;
