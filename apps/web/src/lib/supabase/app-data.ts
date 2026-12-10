@@ -136,7 +136,7 @@ function mapChecklist(row: JobRow | NearbyJobRow) {
 
 function mapJob(
   row: JobRow,
-  opts: { userId: string; profile?: ProfileRow; distanceM?: number },
+  opts: { userId: string; profile?: ProfileRow; distanceM?: number; lat?: number; lng?: number },
 ): Job {
   const posterName = opts.profile?.full_name ?? "Requester";
   const rating =
@@ -157,6 +157,8 @@ function mapJob(
     price: num(row.agreed_price_idr ?? row.price_idr),
     points: row.reward_points_offer,
     distanceM: Math.round(opts.distanceM ?? 0),
+    lat: opts.lat,
+    lng: opts.lng,
     location: row.area_label ?? (row.job_mode === "online" ? "Online" : "Bandung"),
     area: row.area_label ?? "Bandung",
     postedAt: timeAgo(row.created_at),
@@ -290,13 +292,16 @@ export async function loadRemoteState(
     listMessages(client, jobIds),
   ]);
 
-  const feed = feedRows.map((row) =>
-    mapJob(row, {
+  const feed = feedRows.map((row) => {
+    const meta = nearMeta.get(row.id);
+    return mapJob(row, {
       userId,
       profile: profileMap.get(row.requester_id),
-      distanceM: num(nearMeta.get(row.id)?.distance_m),
-    }),
-  );
+      distanceM: num(meta?.distance_m),
+      lat: meta?.lat ?? undefined,
+      lng: meta?.lng ?? undefined,
+    });
+  });
 
   return {
     profile: mapProfile(profile, userId),
@@ -304,12 +309,16 @@ export async function loadRemoteState(
     escrow: account ? num(account.escrow_balance_idr) : 0,
     points: account?.reward_points ?? 0,
     feed,
-    mine: myJobs.map((row) =>
-      mapJob(row, {
+    mine: myJobs.map((row) => {
+      const meta = nearMeta.get(row.id);
+      return mapJob(row, {
         userId,
         profile: profileMap.get(row.solver_id ?? row.requester_id),
-      }),
-    ),
+        lat: meta?.lat ?? undefined,
+        lng: meta?.lng ?? undefined,
+        distanceM: num(meta?.distance_m),
+      });
+    }),
     offers: offers.map(mapOffer),
     chats: mapMessages(messages, userId),
     notifications: notifications.map(mapNotification),

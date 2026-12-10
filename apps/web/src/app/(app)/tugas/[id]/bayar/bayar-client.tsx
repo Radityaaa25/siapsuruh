@@ -43,6 +43,7 @@ export function BayarClient() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [orderId, setOrderId] = useState<string | null>(null);
   const job = jobId ? getJob(jobId) : undefined;
   const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY ?? "";
 
@@ -61,16 +62,30 @@ export function BayarClient() {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ jobId }),
         });
-        const data = (await response.json()) as { token?: string; error?: string };
+        const data = (await response.json()) as {
+          token?: string;
+          orderId?: string;
+          error?: string;
+        };
         if (!response.ok || !data.token) {
           throw new Error(data.error ?? "Gagal membuat pembayaran.");
         }
+        setOrderId(data.orderId ?? null);
         await loadSnap(clientKey);
         if (!window.snap) throw new Error("Midtrans Snap tidak tersedia.");
         window.snap.pay(data.token, {
           onSuccess: () => {
-            refresh();
-            router.replace(`/tugas/${jobId}`);
+            void (async () => {
+              try {
+                if (data.orderId) {
+                  await fetch(`/api/payments/status?orderId=${encodeURIComponent(data.orderId)}`);
+                }
+              } catch {
+                // webhook mungkin belum jalan; refresh tetap dicoba
+              }
+              refresh();
+              router.replace(`/tugas/${jobId}`);
+            })();
           },
           onPending: () => {
             setPending(true);
@@ -146,13 +161,30 @@ export function BayarClient() {
             <Button
               block
               onClick={() => {
-                setError(null);
-                setBusy(true);
-                started.current = false;
-                window.location.reload();
+                void (async () => {
+                  if (orderId) {
+                    try {
+                      const response = await fetch(
+                        `/api/payments/status?orderId=${encodeURIComponent(orderId)}`,
+                      );
+                      const data = (await response.json()) as { status?: string };
+                      if (data.status === "paid") {
+                        refresh();
+                        router.replace(`/tugas/${jobId}`);
+                        return;
+                      }
+                    } catch {
+                      // abaikan; user bisa coba ulang
+                    }
+                  }
+                  setError(null);
+                  setBusy(true);
+                  started.current = false;
+                  window.location.reload();
+                })();
               }}
             >
-              <Icon name="refresh" /> Coba bayar lagi
+              <Icon name="refresh" /> Cek / coba bayar lagi
             </Button>
           ) : null}
           {busy ? <p className="tiny center">Menyiapkan pembayaran…</p> : null}
