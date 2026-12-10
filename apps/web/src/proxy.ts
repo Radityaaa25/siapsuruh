@@ -7,6 +7,24 @@ export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
+  const path = request.nextUrl.pathname;
+  const isResetFlow = path === "/masuk" && request.nextUrl.searchParams.get("mode") === "reset";
+
+  // Tampilkan onboarding sekali sebelum masuk ke halaman login/register.
+  const onboarded = request.cookies.get("siapsuruh-onboarded")?.value === "1";
+  if (
+    !onboarded &&
+    !isResetFlow &&
+    path !== "/onboarding" &&
+    (APP_ROUTE.test(path) || path === "/masuk")
+  ) {
+    const redirect = request.nextUrl.clone();
+    redirect.pathname = "/onboarding";
+    redirect.search = "";
+    if (path !== "/masuk") redirect.searchParams.set("next", path);
+    return NextResponse.redirect(redirect);
+  }
+
   // Demo mode: no credentials means no session requirements.
   if (!url || !key) return NextResponse.next();
 
@@ -32,7 +50,6 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const path = request.nextUrl.pathname;
   if (!user && APP_ROUTE.test(path)) {
     const redirect = request.nextUrl.clone();
     redirect.pathname = "/masuk";
@@ -42,8 +59,15 @@ export async function proxy(request: NextRequest) {
   }
 
   // Biarkan halaman reset kata sandi tampil walau sesi pemulihan sudah aktif.
-  const isResetFlow = path === "/masuk" && request.nextUrl.searchParams.get("mode") === "reset";
   if (user && path === "/masuk" && !isResetFlow) {
+    const redirect = request.nextUrl.clone();
+    redirect.pathname = "/beranda";
+    redirect.search = "";
+    return NextResponse.redirect(redirect);
+  }
+
+  // Onboarding hanya untuk pengunjung baru; sembunyikan setelah user login.
+  if (user && path === "/onboarding") {
     const redirect = request.nextUrl.clone();
     redirect.pathname = "/beranda";
     redirect.search = "";

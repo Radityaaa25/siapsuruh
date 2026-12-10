@@ -8,6 +8,9 @@ const baseSecurityHeaders = [
     value: "camera=(self), geolocation=(self), microphone=(), payment=(), usb=()",
   },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+  { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+  { key: "X-DNS-Prefetch-Control", value: "on" },
 ];
 
 // Pemblokiran framing hanya di production. Di development header ini memblokir

@@ -1,6 +1,7 @@
 import { Badge, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
 import { formatRupiah } from "@/lib/demo-data";
+import { formatDistance } from "@/lib/geo";
 import type { Job } from "@/lib/types";
 
 const ICONS: Record<string, string> = {
@@ -13,7 +14,8 @@ const ICONS: Record<string, string> = {
   lainnya: "clipboard",
 };
 
-export function JobCard({ job, href }: { job: Job; href?: string }) {
+export function JobCard({ job, href, distanceM }: { job: Job; href?: string; distanceM?: number }) {
+  const distance = distanceM ?? job.distanceM;
   return (
     <Link href={href ?? `/tugas/${job.id}`} className="card card-interactive job-card">
       <div className="job-top">
@@ -40,10 +42,15 @@ export function JobCard({ job, href }: { job: Job; href?: string }) {
         </div>
       </div>
       <div className="job-meta">
-        <span>
-          <Icon name="navigation" /> ±{" "}
-          {(job.distanceM / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} km
-        </span>
+        {job.mode === "online" ? (
+          <span>
+            <Icon name="bolt" /> Bisa dikerjakan dari mana saja
+          </span>
+        ) : (
+          <span>
+            <Icon name="navigation" /> ± {formatDistance(distance)}
+          </span>
+        )}
         <span>
           <Icon name="clock" /> ± {job.duration} menit
         </span>
