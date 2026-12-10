@@ -91,7 +91,7 @@ export function fallbackPreview(
   input: AnalyzeInput,
   safety = prefilterSafety(input.text),
 ): AiPreviewType {
-  const category = guessCategory(input.text);
+  const category = input.category ?? guessCategory(input.text);
   const price = PRICE_TABLE[category] ?? DEFAULT_PRICE;
   const checklist = (CHECKLIST[category] ?? DEFAULT_CHECKLIST).map((label) => ({
     id: uid("chk"),
@@ -133,6 +133,9 @@ async function groqPreview(input: AnalyzeInput, safety: ReturnType<typeof prefil
 
   const groq = new Groq({ apiKey });
   const masked = maskPII(input.text);
+  const preferred = input.category
+    ? `<preferred_category>${input.category}</preferred_category>`
+    : "";
   const completion = await groq.chat.completions.create({
     model: process.env.GROQ_MODEL ?? "openai/gpt-oss-20b",
     temperature: 0.2,
@@ -140,7 +143,7 @@ async function groqPreview(input: AnalyzeInput, safety: ReturnType<typeof prefil
     response_format: { type: "json_object" },
     messages: [
       { role: "system", content: STRUCTURING_SYSTEM_PROMPT },
-      { role: "user", content: `<user_task>${masked}</user_task>` },
+      { role: "user", content: `${preferred}<user_task>${masked}</user_task>` },
     ],
   });
 
@@ -160,9 +163,11 @@ async function groqPreview(input: AnalyzeInput, safety: ReturnType<typeof prefil
   return AiPreview.parse({
     title: String(draft.title ?? titleFromText(input.text)).slice(0, 80),
     mode: draft.mode === "online" ? "online" : "offline",
-    category: JobCategory.safeParse(draft.category).success
-      ? JobCategory.parse(draft.category)
-      : guessCategory(input.text),
+    category:
+      input.category ??
+      (JobCategory.safeParse(draft.category).success
+        ? JobCategory.parse(draft.category)
+        : guessCategory(input.text)),
     checklist,
     priceMin: min,
     priceMax: max,

@@ -253,6 +253,7 @@ function mapMessages(rows: MessageRow[], userId: string): Record<string, ChatMes
 export async function loadRemoteState(
   client: SupabaseClient,
   userId: string,
+  center?: { lat: number; lng: number },
 ): Promise<Partial<DemoState>> {
   const [profile, account, myJobs, onlineJobs] = await Promise.all([
     getProfile(client, userId),
@@ -263,7 +264,11 @@ export async function loadRemoteState(
 
   let nearby: NearbyJobRow[] = [];
   try {
-    nearby = await listNearbyOfflineJobs(client, DEFAULT_LAT, DEFAULT_LNG);
+    nearby = await listNearbyOfflineJobs(
+      client,
+      center?.lat ?? DEFAULT_LAT,
+      center?.lng ?? DEFAULT_LNG,
+    );
   } catch {
     nearby = [];
   }

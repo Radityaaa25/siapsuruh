@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createAdminSupabase } from "@siapsuruh/db";
 import { PublishJob } from "@siapsuruh/validators";
 import { NextResponse } from "next/server";
+import { rewardPoints } from "@/lib/job-meta";
 import { getServerSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -22,18 +23,24 @@ export async function POST(request: Request) {
   const input = body as {
     preview?: Record<string, unknown>;
     description?: string;
-    location?: string;
+    location?: string | { label?: string; lat?: number; lng?: number };
+    photos?: string[];
   };
   if (!input.preview || !input.description) {
     return NextResponse.json({ error: "Data pratinjau tidak lengkap." }, { status: 422 });
   }
 
+  const place = typeof input.location === "string" ? { label: input.location } : input.location;
+  const lat = typeof place?.lat === "number" ? place.lat : DEFAULT_LAT;
+  const lng = typeof place?.lng === "number" ? place.lng : DEFAULT_LNG;
+
   const parsed = PublishJob.safeParse({
     ...input.preview,
+    aiPreview: input.preview,
     description: input.description,
-    locationLabel: input.location,
-    lat: DEFAULT_LAT,
-    lng: DEFAULT_LNG,
+    locationLabel: place?.label,
+    lat,
+    lng,
   });
   if (!parsed.success) {
     return NextResponse.json(
@@ -59,7 +66,7 @@ export async function POST(request: Request) {
   }
 
   const price = Math.round((job.priceMin + job.priceMax) / 2_000) * 1_000;
-  const points = Math.max(8, Math.round(job.priceMax / 12_000));
+  const points = rewardPoints(job.estimatedMinutes);
   const inputHash = createHash("sha256").update(input.description).digest("hex").slice(0, 40);
   const auditBase = {
     input_hash: inputHash,
@@ -67,6 +74,11 @@ export async function POST(request: Request) {
     prompt_version: PROMPT_VERSION,
     policy_version: POLICY_VERSION,
     latency_ms: null,
+  };
+  const aiMeta = {
+    estimatedMinutes: job.estimatedMinutes,
+    skills: Array.isArray(input.preview.skills) ? input.preview.skills : [],
+    source: input.preview.source ?? "fallback",
   };
 
   const create = await admin.rpc("internal_create_job", {
@@ -78,15 +90,11 @@ export async function POST(request: Request) {
       category: job.category,
       price_idr: String(price),
       reward_points: String(points),
-      lat: String(DEFAULT_LAT),
-      lng: String(DEFAULT_LNG),
+      lat: String(lat),
+      lng: String(lng),
       area_label: job.locationLabel ?? "Bandung",
       checklist: job.checklist,
-      ai_meta: {
-        estimatedMinutes: job.estimatedMinutes,
-        skills: Array.isArray(input.preview.skills) ? input.preview.skills : [],
-        source: input.preview.source ?? "fallback",
-      },
+      ai_meta: aiMeta,
     },
     p_audit: { ...auditBase, decision: "ok" },
   });
@@ -117,6 +125,30 @@ export async function POST(request: Request) {
   });
   if (publish.error) {
     return NextResponse.json({ error: publish.error.message }, { status: 400 });
+  }
+
+  const photoPaths: string[] = [];
+  for (const [index, photo] of (input.photos ?? []).slice(0, 3).entries()) {
+    const match = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(photo);
+    const [, mime, data] = match ?? [];
+    if (!mime || !data) continue;
+    const extension = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+    const path = `${jobId}/posting-${index}.${extension}`;
+    const upload = await admin.storage
+      .from("proofs")
+      .upload(path, Buffer.from(data, "base64"), { contentType: mime, upsert: true });
+    if (upload.error) {
+      console.error("[jobs/publish] photo upload", upload.error.message);
+      continue;
+    }
+    photoPaths.push(path);
+  }
+  if (photoPaths.length) {
+    const update = await admin
+      .from("micro_jobs")
+      .update({ ai_meta: { ...aiMeta, posting_photos: photoPaths } })
+      .eq("id", jobId);
+    if (update.error) console.error("[jobs/publish] photo metadata", update.error.message);
   }
 
   return NextResponse.json({ jobId, status: publish.data });

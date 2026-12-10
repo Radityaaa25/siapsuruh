@@ -7,23 +7,25 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDemo } from "@/components/demo-provider";
+import { LocationPicker } from "@/components/location-picker";
 import { formatRupiah } from "@/lib/demo-data";
+import { fallbackPosition } from "@/lib/geo";
+import { CATEGORY_ICONS, CATEGORY_LABELS, rewardPoints } from "@/lib/job-meta";
+import { useUserLocation } from "@/lib/use-user-location";
 
-const LOCATIONS = ["Dago", "Juanda", "Coblong", "Ciumbuleuit"];
-
-function midpoint(preview: AiPreview) {
-  const value = Math.round((preview.priceMin + preview.priceMax) / 2 / 5_000) * 5_000;
-  return Math.min(Math.max(value, preview.priceMin), preview.priceMax);
-}
+const MIN_PRICE = 5_000;
+const MAX_PRICE = 10_000_000;
+const PRICE_STEP = 5_000;
 
 export function PratinjauClient() {
   const { state, analyze, publishJob } = useDemo();
+  const { location, setLocation, requestGps } = useUserLocation();
   const router = useRouter();
   const started = useRef(false);
   const [title, setTitle] = useState("");
   const [checklist, setChecklist] = useState<CheckListItem[]>([]);
   const [price, setPrice] = useState(50_000);
-  const [locationIndex, setLocationIndex] = useState(0);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const preview = state.draft.preview;
   const loading = state.draft.loading;
@@ -31,9 +33,9 @@ export function PratinjauClient() {
   useEffect(() => {
     if (!preview && !loading && state.draft.text.trim().length >= 12 && !started.current) {
       started.current = true;
-      void analyze(state.draft.text);
+      void analyze(state.draft.text, state.draft.category);
     }
-  }, [preview, loading, state.draft.text, analyze]);
+  }, [preview, loading, state.draft.text, state.draft.category, analyze]);
 
   useEffect(() => {
     if (!preview) return;
@@ -44,8 +46,18 @@ export function PratinjauClient() {
         label: item.label,
       })),
     );
-    setPrice(midpoint(preview));
   }, [preview]);
+
+  async function handleGps() {
+    const result = await requestGps();
+    if (result.ok) {
+      setPickerOpen(false);
+      toast.success(`Lokasi diatur ke ${result.location.label}.`);
+    } else {
+      toast.error(result.error);
+    }
+    return result;
+  }
 
   async function publish() {
     if (!preview) return;
@@ -56,6 +68,15 @@ export function PratinjauClient() {
     const clean = checklist.filter((item) => item.label.trim().length >= 3);
     if (clean.length < 2) {
       toast.error("Checklist minimal 2 item yang jelas.");
+      return;
+    }
+    if (price < MIN_PRICE || price > MAX_PRICE || price % 1_000 !== 0) {
+      toast.error("Harga minimal Rp5.000, maksimal Rp10.000.000, kelipatan Rp1.000.");
+      return;
+    }
+    if (preview.mode === "offline" && !location) {
+      toast.error("Atur lokasi tugas dulu untuk tugas offline.");
+      setPickerOpen(true);
       return;
     }
     setPublishing(true);
@@ -70,7 +91,7 @@ export function PratinjauClient() {
       const job = await publishJob(
         selected,
         state.draft.text,
-        `${LOCATIONS[locationIndex]}, Bandung`,
+        location ? { label: location.label, lat: location.lat, lng: location.lng } : undefined,
       );
       toast.success("Tugas berhasil tayang.");
       router.push(`/tugas/${job.id}`);
@@ -141,7 +162,7 @@ export function PratinjauClient() {
             <Icon name="sparkles" />
           </div>
           <h3>Belum ada pratinjau</h3>
-          <p>Tulis kebutuhanmu dulu agar AI bisa menyusun judul, checklist, dan harga wajar.</p>
+          <p>Tulis kebutuhanmu dulu agar AI bisa menyusun judul dan checklist.</p>
           <Button asChild className="mt-12">
             <Link href="/tugas/baru">
               <Icon name="plus" /> Tulis tugas
@@ -186,9 +207,12 @@ export function PratinjauClient() {
     );
   }
 
-  const points = Math.max(8, Math.round(price / 12_000));
-  const slugArea = LOCATIONS[locationIndex];
-  const canPublish = checklist.filter((item) => item.label.trim().length >= 3).length >= 2;
+  const points = rewardPoints(preview.estimatedMinutes);
+  const validPrice = price >= MIN_PRICE && price <= MAX_PRICE && price % 1_000 === 0;
+  const canPublish =
+    checklist.filter((item) => item.label.trim().length >= 3).length >= 2 &&
+    validPrice &&
+    (preview.mode === "online" || Boolean(location));
 
   return (
     <>
@@ -237,7 +261,29 @@ export function PratinjauClient() {
               style={{ fontSize: 20, fontWeight: 700, fontFamily: "var(--font-display)" }}
             />
             <p className="small muted mt-8">{state.draft.text}</p>
+            {state.draft.photos?.length ? (
+              <div className="row gap-8 wrap mt-12">
+                {state.draft.photos.map((photo, index) => (
+                  <div
+                    key={photo}
+                    role="img"
+                    aria-label={`Foto tugas ${index + 1}`}
+                    style={{
+                      width: 72,
+                      height: 72,
+                      borderRadius: 10,
+                      backgroundImage: `url(${photo})`,
+                      backgroundSize: "cover",
+                      backgroundPosition: "center",
+                    }}
+                  />
+                ))}
+              </div>
+            ) : null}
             <div className="row gap-6 wrap mt-12">
+              <Badge variant="outline" icon={CATEGORY_ICONS[preview.category] ?? "clipboard"}>
+                {CATEGORY_LABELS[preview.category] ?? preview.category}
+              </Badge>
               <Badge variant="warning" icon="map-pin">
                 {preview.mode === "offline" ? "Offline" : "Online"}
               </Badge>
@@ -324,56 +370,67 @@ export function PratinjauClient() {
 
           <Card className="card--pad">
             <div className="card-head">
-              <h2>Pilih harga tugas</h2>
+              <h2>Atur harga tugas</h2>
               <span className="points-pill">
                 <Icon name="star-fill" /> +{points} poin
               </span>
             </div>
             <p className="small muted">
-              Saran harga wajar:{" "}
-              <strong style={{ color: "var(--text)" }}>
-                {formatRupiah(preview.priceMin)} – {formatRupiah(preview.priceMax)}
-              </strong>
+              Kamu yang menentukan harga. AI hanya menganalisis tingkat kesulitan untuk menghitung
+              poin Pengerja.
+            </p>
+            <p className="tiny muted mt-4">
+              Masukkan total imbalan untuk Pengerja, termasuk biaya barang/transport kalau ada.
             </p>
             <div className="row gap-12 mt-12">
               <Button
                 variant="outline"
                 className="btn--icon"
                 aria-label="Kurangi harga"
-                disabled={price <= preview.priceMin}
-                onClick={() => setPrice((value) => Math.max(preview.priceMin, value - 5_000))}
+                disabled={price <= MIN_PRICE}
+                onClick={() => setPrice((value) => Math.max(MIN_PRICE, value - PRICE_STEP))}
               >
                 <Icon name="minus" />
               </Button>
-              <div className="grow center">
-                <div
-                  className="detail-price"
-                  style={{ justifyContent: "center", background: "var(--subtle)" }}
-                >
-                  <div>
-                    <div className="dp-label" style={{ color: "var(--muted)" }}>
-                      Harga tugas
-                    </div>
-                    <div className="dp-value" style={{ color: "var(--text)" }}>
-                      {formatRupiah(price)}
-                    </div>
-                  </div>
+              <div className="grow">
+                <label className="label" htmlFor="jobPrice">
+                  Harga tugas
+                </label>
+                <div className="row gap-6">
+                  <span className="strong">Rp</span>
+                  <input
+                    id="jobPrice"
+                    className="input grow"
+                    inputMode="numeric"
+                    value={price.toLocaleString("id-ID")}
+                    onChange={(event) => {
+                      const digits = event.target.value.replace(/\D/g, "");
+                      setPrice(digits ? Math.min(MAX_PRICE, Number(digits)) : 0);
+                    }}
+                    onBlur={() =>
+                      setPrice((value) =>
+                        Math.min(MAX_PRICE, Math.max(MIN_PRICE, Math.round(value / 1_000) * 1_000)),
+                      )
+                    }
+                  />
                 </div>
               </div>
               <Button
                 variant="outline"
                 className="btn--icon"
                 aria-label="Tambah harga"
-                disabled={price >= preview.priceMax}
-                onClick={() => setPrice((value) => Math.min(preview.priceMax, value + 5_000))}
+                disabled={price >= MAX_PRICE}
+                onClick={() => setPrice((value) => Math.min(MAX_PRICE, value + PRICE_STEP))}
               >
                 <Icon name="plus" />
               </Button>
             </div>
-            <div className="notice notice--success mt-12">
-              <Icon name="check-circle" />
+            <div className={`notice ${validPrice ? "notice--success" : "notice--neutral"} mt-12`}>
+              <Icon name={validPrice ? "check-circle" : "info"} />
               <span>
-                Harga berada dalam rentang wajar. Tugas dengan harga wajar lebih cepat diambil.
+                {validPrice
+                  ? `Imbalan ${formatRupiah(price)} akan diterima Pengerja setelah tugas selesai.`
+                  : "Harga minimal Rp5.000 dan kelipatan Rp1.000."}
               </span>
             </div>
           </Card>
@@ -381,31 +438,42 @@ export function PratinjauClient() {
           <Card className="card--pad">
             <div className="card-head">
               <h2>Tentukan lokasi</h2>
-              <Badge variant="outline" icon="map-pin">
-                {slugArea}
-              </Badge>
+              <Button type="button" variant="outline" size="sm" onClick={() => setPickerOpen(true)}>
+                <Icon name="map-pin" /> {location ? "Ubah" : "Atur"}
+              </Button>
             </div>
-            <div className="map" style={{ minHeight: 240 }}>
-              <div className="map-pins">
-                <button
-                  type="button"
-                  className="map-pin map-pin--primary"
-                  style={{ left: "48%", top: "52%" }}
-                  onClick={() => {
-                    const next = (locationIndex + 1) % LOCATIONS.length;
-                    setLocationIndex(next);
-                    toast.info(`Lokasi diubah ke ${LOCATIONS[next]}.`);
-                  }}
-                >
-                  <Icon name="map-pin" className="icon--sm" /> {slugArea}
-                </button>
+            {location ? (
+              <>
+                <div className="map" style={{ minHeight: 240 }}>
+                  <div className="map-pins">
+                    <button
+                      type="button"
+                      className="map-pin map-pin--primary"
+                      style={fallbackPosition(location)}
+                      onClick={() => setPickerOpen(true)}
+                    >
+                      <Icon name="map-pin" className="icon--sm" /> {location.label}
+                    </button>
+                  </div>
+                  <div className="map-legend">
+                    <Badge variant="outline" style={{ background: "#fff" }}>
+                      Klik pin untuk mengubah
+                    </Badge>
+                  </div>
+                </div>
+                <p className="tiny muted mt-8">
+                  {location.sublabel ?? "Lokasi tersimpan di perangkat ini."}
+                </p>
+              </>
+            ) : (
+              <div className="notice notice--neutral mt-12">
+                <Icon name="map-pin" />
+                <span>
+                  Belum ada lokasi. Atur lokasi supaya tugas offline muncul di Peta dan bisa
+                  ditemukan Pengerja terdekat.
+                </span>
               </div>
-              <div className="map-legend">
-                <Badge variant="outline" style={{ background: "#fff" }}>
-                  Klik pin untuk menyesuaikan
-                </Badge>
-              </div>
-            </div>
+            )}
             <div className="notice notice--neutral mt-12">
               <Icon name="lock" />
               <span>Alamat persis hanya dibuka untuk Pengerja terpilih setelah kesepakatan.</span>
@@ -461,6 +529,17 @@ export function PratinjauClient() {
           </Button>
         </div>
       </div>
+
+      <LocationPicker
+        open={pickerOpen}
+        current={location}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(next) => {
+          setLocation(next);
+          setPickerOpen(false);
+        }}
+        onUseGps={handleGps}
+      />
     </>
   );
 }

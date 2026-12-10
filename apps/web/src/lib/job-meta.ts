@@ -17,3 +17,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   kurir: "Kurir",
   lainnya: "Lainnya",
 };
+
+export function rewardPoints(estimatedMinutes: number) {
+  return Math.max(8, Math.round(estimatedMinutes / 5));
+}

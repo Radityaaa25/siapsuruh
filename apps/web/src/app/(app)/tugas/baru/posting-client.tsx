@@ -1,27 +1,78 @@
 "use client";
 
 import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
+import { JOB_CATEGORIES, type JobCategory } from "@siapsuruh/validators";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDemo } from "@/components/demo-provider";
+import { LocationPicker } from "@/components/location-picker";
 import { formatRupiah } from "@/lib/demo-data";
+import { CATEGORY_ICONS, CATEGORY_LABELS } from "@/lib/job-meta";
+import { useUserLocation } from "@/lib/use-user-location";
 
-const CATEGORIES = [
-  { id: "angkut-barang", label: "Angkut Barang", icon: "package" },
-  { id: "antri-belanja", label: "Antri & Belanja", icon: "shopping-bag" },
-  { id: "desain", label: "Desain", icon: "photo" },
-  { id: "lainnya", label: "Lainnya", icon: "list" },
-];
+async function photoToDataUrl(file: File) {
+  const bitmap = await createImageBitmap(file);
+  const max = 1200;
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Canvas tidak tersedia.");
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas.toDataURL("image/jpeg", 0.75);
+}
 
 export function PostingClient() {
-  const { state, analyze, setDraftText, clearDraft } = useDemo();
+  const { state, hydrated, analyze, setDraftText, setDraftPhotos, clearDraft } = useDemo();
+  const { location, setLocation, requestGps } = useUserLocation();
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(state.draft.text);
-  const [category, setCategory] = useState("angkut-barang");
+  const [category, setCategory] = useState<JobCategory | null>(state.draft.category ?? null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [rejected, setRejected] = useState<string | null>(null);
   const router = useRouter();
+  const photos = state.draft.photos ?? [];
+
+  useEffect(() => {
+    if (!hydrated) return;
+    setText(state.draft.text);
+    setCategory(state.draft.category ?? null);
+  }, [hydrated, state.draft.text, state.draft.category]);
+
+  async function handleGps() {
+    const result = await requestGps();
+    if (result.ok) {
+      setPickerOpen(false);
+      toast.success(`Lokasi diatur ke ${result.location.label}.`);
+    } else {
+      toast.error(result.error);
+    }
+    return result;
+  }
+
+  async function addPhotos(files: FileList | null) {
+    const picked = Array.from(files ?? []).slice(0, 3 - photos.length);
+    if (!picked.length) return;
+    setPhotoBusy(true);
+    try {
+      const encoded = await Promise.all(picked.map(photoToDataUrl));
+      setDraftPhotos([...photos, ...encoded]);
+    } catch {
+      toast.error("Gagal memproses foto. Coba file lain.");
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  function removePhoto(index: number) {
+    setDraftPhotos(photos.filter((_, position) => position !== index));
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -32,7 +83,7 @@ export function PostingClient() {
     setLoading(true);
     setRejected(null);
     setDraftText(text);
-    const preview = await analyze(text);
+    const preview = await analyze(text, category ?? undefined);
     setLoading(false);
     if (!preview) {
       toast.error("Analisis gagal. Coba lagi sebentar.");
@@ -71,8 +122,8 @@ export function PostingClient() {
               Tulis aja dengan bahasa sehari-hari.
             </div>
             <p className="tiny mt-4" style={{ color: "var(--on-primary-soft)", opacity: 0.8 }}>
-              Nanti AI yang rapikan jadi checklist dan perkiraan harga wajarnya. Kamu tetap bisa
-              mengedit semuanya.
+              Nanti AI yang rapikan jadi checklist. Harga kamu tentukan sendiri, dan semua tetap
+              bisa diedit.
             </p>
           </div>
         </div>
@@ -104,22 +155,70 @@ export function PostingClient() {
             />
             <span className="char-count">{text.length}/500</span>
           </div>
-          <div className="row gap-8 wrap mt-4">
+          <div className="row gap-8 wrap mt-8">
             <Button
+              type="button"
               variant="outline"
               size="sm"
-              onClick={() => toast.info("Merekam suara… (maks 30 detik)")}
+              disabled={photoBusy || photos.length >= 3}
+              onClick={() => photoInputRef.current?.click()}
             >
-              <Icon name="mic" /> Rekam suara
+              <Icon name="add-photo" /> {photoBusy ? "Memproses…" : "Tambah foto"}{" "}
+              <span className="tiny">(opsional)</span>
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => toast.info("Pilih maksimal 3 foto dari galeri.")}
-            >
-              <Icon name="add-photo" /> Tambah foto <span className="tiny">(opsional)</span>
-            </Button>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(event) => {
+                void addPhotos(event.target.files);
+                event.target.value = "";
+              }}
+            />
+            <span className="tiny muted">{photos.length}/3</span>
           </div>
+          {photos.length ? (
+            <div className="row gap-8 wrap mt-8">
+              {photos.map((photo, index) => (
+                <div key={photo} style={{ position: "relative", width: 72, height: 72 }}>
+                  <div
+                    role="img"
+                    aria-label={`Foto ${index + 1}`}
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      borderRadius: 10,
+                      backgroundImage: `url(${photo})`,
+                      backgroundSize: "cover",
+                      backgroundPosition: "center",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removePhoto(index)}
+                    aria-label={`Hapus foto ${index + 1}`}
+                    style={{
+                      position: "absolute",
+                      top: -6,
+                      right: -6,
+                      width: 24,
+                      height: 24,
+                      borderRadius: "50%",
+                      background: "var(--danger)",
+                      color: "#fff",
+                      display: "grid",
+                      placeItems: "center",
+                      border: 0,
+                    }}
+                  >
+                    <Icon name="x" className="icon--sm" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <div className="field">
@@ -127,18 +226,49 @@ export function PostingClient() {
             Kategori <span className="opt">opsional, AI bisa menebak</span>
           </span>
           <div className="chip-row">
-            {CATEGORIES.map((item) => (
+            <button
+              type="button"
+              className={`chip${category === null ? " is-active" : ""}`}
+              onClick={() => setCategory(null)}
+            >
+              <Icon name="sparkles" /> Otomatis
+            </button>
+            {JOB_CATEGORIES.map((id) => (
               <button
-                key={item.id}
+                key={id}
                 type="button"
-                className={`chip${category === item.id ? " is-active" : ""}`}
-                onClick={() => setCategory(item.id)}
+                className={`chip${category === id ? " is-active" : ""}`}
+                onClick={() => setCategory(id)}
               >
-                <Icon name={item.icon} /> {item.label}
+                <Icon name={CATEGORY_ICONS[id] ?? "clipboard"} /> {CATEGORY_LABELS[id] ?? id}
               </button>
             ))}
           </div>
         </div>
+
+        <Card className="card--pad">
+          <div className="row gap-10">
+            <span
+              className="job-icon"
+              style={{ background: "var(--info-container)", color: "var(--info)" }}
+            >
+              <Icon name="map-pin" />
+            </span>
+            <div className="grow">
+              <div className="strong" style={{ fontSize: 14 }}>
+                Lokasi tugas
+              </div>
+              <p className="tiny mt-2">
+                {location
+                  ? `${location.label}${location.sublabel ? ` · ${location.sublabel}` : ""}`
+                  : "Belum diatur. Wajib untuk tugas offline."}
+              </p>
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={() => setPickerOpen(true)}>
+              <Icon name="map-pin" /> {location ? "Ubah" : "Atur"}
+            </Button>
+          </div>
+        </Card>
 
         <Card className="card--pad">
           <div className="row gap-10">
@@ -195,6 +325,17 @@ export function PostingClient() {
           ) : null}
         </div>
       </form>
+
+      <LocationPicker
+        open={pickerOpen}
+        current={location}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(next) => {
+          setLocation(next);
+          setPickerOpen(false);
+        }}
+        onUseGps={handleGps}
+      />
     </div>
   );
 }

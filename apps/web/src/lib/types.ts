@@ -22,6 +22,7 @@ export type Job = {
   checklist: ChecklistItem[];
   poster: { name: string; initials: string; rating: number; verified?: boolean };
   role?: "solver" | "requester";
+  photos?: string[];
   proofPhotos?: string[];
   submittedAt?: string;
   completedAt?: string;
@@ -85,6 +86,8 @@ export type DraftPreview = {
   text: string;
   preview: AiPreview | null;
   loading: boolean;
+  category?: JobCategory;
+  photos?: string[];
   error?: string;
 };
 

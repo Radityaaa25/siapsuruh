@@ -20,7 +20,8 @@ export type GpsResult =
   | { ok: true; accuracy: number; location: UserLocation }
   | { ok: false; error: string };
 
-const STORAGE_KEY = "siapsuruh.active-location.v2";
+export const ACTIVE_LOCATION_KEY = "siapsuruh.active-location.v2";
+export const LOCATION_CHANGED_EVENT = "siapsuruh:location-changed";
 
 function isStoredLocation(value: unknown): value is UserLocation {
   if (!value || typeof value !== "object") return false;
@@ -38,7 +39,7 @@ function isStoredLocation(value: unknown): value is UserLocation {
 
 function readStoredLocation() {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(ACTIVE_LOCATION_KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     return isStoredLocation(parsed) ? parsed : null;
@@ -71,19 +72,21 @@ export function useUserLocation() {
   const setLocation = useCallback((next: UserLocation) => {
     setLocationState(next);
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(ACTIVE_LOCATION_KEY, JSON.stringify(next));
     } catch {
       // localStorage bisa diblokir; abaikan.
     }
+    window.dispatchEvent(new Event(LOCATION_CHANGED_EVENT));
   }, []);
 
   const clearLocation = useCallback(() => {
     setLocationState(null);
     try {
-      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(ACTIVE_LOCATION_KEY);
     } catch {
       // abaikan
     }
+    window.dispatchEvent(new Event(LOCATION_CHANGED_EVENT));
   }, []);
 
   const requestGps = useCallback(async (): Promise<GpsResult> => {
