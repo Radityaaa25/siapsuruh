@@ -16,7 +16,7 @@ import {
   submitOffer as submitOfferRpc,
   submitReview as submitReviewRpc,
 } from "@siapsuruh/db/commands";
-import type { AiPreview, JobStatus } from "@siapsuruh/validators";
+import type { AiPreview, JobCategory, JobStatus } from "@siapsuruh/validators";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   createContext,
@@ -30,9 +30,11 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { findJob, getChat, seedState } from "@/lib/demo-data";
+import { rewardPoints } from "@/lib/job-meta";
 import { loadRemoteState } from "@/lib/supabase/app-data";
 import { getBrowserSupabase } from "@/lib/supabase/browser";
 import type { ChatMessage, DemoState, Job, LedgerEntry, Notification } from "@/lib/types";
+import { ACTIVE_LOCATION_KEY, LOCATION_CHANGED_EVENT } from "@/lib/use-user-location";
 
 const STORAGE_KEY = "jj_demo_v3";
 
@@ -46,14 +48,30 @@ function nowTime() {
     .replace(".", ":");
 }
 
+function activeCenter() {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_LOCATION_KEY);
+    const parsed = raw ? (JSON.parse(raw) as { lat?: number; lng?: number }) : null;
+    if (typeof parsed?.lat === "number" && typeof parsed?.lng === "number") {
+      return { lat: parsed.lat, lng: parsed.lng };
+    }
+  } catch {
+    // localStorage bisa diblokir; pakai pusat default.
+  }
+  return undefined;
+}
+
+type PublishLocation = { label: string; lat: number; lng: number };
+
 type DemoContextValue = {
   state: DemoState;
   hydrated: boolean;
   unread: number;
-  analyze: (text: string) => Promise<AiPreview | null>;
+  analyze: (text: string, category?: JobCategory) => Promise<AiPreview | null>;
   setDraftText: (text: string) => void;
+  setDraftPhotos: (photos: string[]) => void;
   clearDraft: () => void;
-  publishJob: (preview: AiPreview, text: string, location?: string) => Promise<Job>;
+  publishJob: (preview: AiPreview, text: string, location?: PublishLocation) => Promise<Job>;
   claimJob: (id: string) => Job | undefined;
   makeOffer: (jobId: string, amount: number, message: string) => void;
   sendMessage: (jobId: string, text: string) => void;
@@ -134,7 +152,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     const id = userId ?? remoteUserIdRef.current;
     if (!client || !id) return;
     try {
-      const remote = await loadRemoteState(client, id);
+      const remote = await loadRemoteState(client, id, activeCenter());
       setState((prev) => mergeRemote(prev, remote));
     } catch (error) {
       toast.error(`Gagal memuat data server: ${errorMessage(error)}`);
@@ -156,6 +174,14 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
+  }, [refreshRemote]);
+
+  useEffect(() => {
+    const handleLocationChange = () => {
+      void refreshRemote();
+    };
+    window.addEventListener(LOCATION_CHANGED_EVENT, handleLocationChange);
+    return () => window.removeEventListener(LOCATION_CHANGED_EVENT, handleLocationChange);
   }, [refreshRemote]);
 
   const remoteContext = useCallback(() => {
@@ -191,22 +217,22 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const analyze = useCallback(async (text: string) => {
+  const analyze = useCallback(async (text: string, category?: JobCategory) => {
     setState((prev) => ({
       ...prev,
-      draft: { ...prev.draft, text, loading: true, error: undefined },
+      draft: { ...prev.draft, text, category, loading: true, error: undefined },
     }));
     try {
       const response = await fetch("/api/ai/analyze", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, category }),
       });
       const data = (await response.json()) as { preview?: AiPreview; error?: string };
       if (!response.ok || !data.preview) throw new Error(data.error ?? "Analisis gagal.");
       setState((prev) => ({
         ...prev,
-        draft: { text, preview: data.preview ?? null, loading: false },
+        draft: { ...prev.draft, text, category, preview: data.preview ?? null, loading: false },
       }));
       return data.preview;
     } catch (error) {
@@ -215,6 +241,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         draft: {
           ...prev.draft,
           text,
+          category,
           loading: false,
           error: error instanceof Error ? error.message : "Analisis gagal.",
         },
@@ -227,14 +254,18 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, draft: { ...prev.draft, text } }));
   }, []);
 
+  const setDraftPhotos = useCallback((photos: string[]) => {
+    setState((prev) => ({ ...prev, draft: { ...prev.draft, photos } }));
+  }, []);
+
   const clearDraft = useCallback(() => {
     setState((prev) => ({ ...prev, draft: seedState.draft }));
   }, []);
 
   const publishJob = useCallback(
-    async (preview: AiPreview, text: string, location?: string) => {
+    async (preview: AiPreview, text: string, location?: PublishLocation) => {
       const price = Math.round((preview.priceMin + preview.priceMax) / 2_000) * 1_000;
-      const points = Math.max(8, Math.round(preview.priceMax / 12_000));
+      const points = rewardPoints(preview.estimatedMinutes);
       const base: Omit<Job, "id"> = {
         title: preview.title,
         description: text,
@@ -244,12 +275,15 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         price,
         points,
         distanceM: 300,
-        location: location ?? "Dago, Bandung",
-        area: "Dago, Bandung",
+        location: location?.label ?? "Dago, Bandung",
+        area: location?.label ?? "Dago, Bandung",
+        lat: location?.lat,
+        lng: location?.lng,
         postedAt: "Baru saja",
         duration: preview.estimatedMinutes,
         skills: preview.skills,
         checklist: preview.checklist.map((item) => ({ ...item, done: false })),
+        photos: state.draft.photos ?? [],
         poster: {
           name: state.profile.name,
           initials: state.profile.initials,
@@ -263,7 +297,12 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         const response = await fetch("/api/jobs/publish", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ preview, description: text, location }),
+          body: JSON.stringify({
+            preview,
+            description: text,
+            location,
+            photos: state.draft.photos,
+          }),
         });
         const data = (await response.json()) as {
           jobId?: string;
@@ -304,7 +343,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }));
       return job;
     },
-    [state.profile, remoteContext, refreshRemote],
+    [state.profile, state.draft.photos, remoteContext, refreshRemote],
   );
 
   const claimJob = useCallback(
@@ -808,6 +847,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       unread,
       analyze,
       setDraftText,
+      setDraftPhotos,
       clearDraft,
       publishJob,
       claimJob,
@@ -835,6 +875,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       unread,
       analyze,
       setDraftText,
+      setDraftPhotos,
       clearDraft,
       publishJob,
       claimJob,

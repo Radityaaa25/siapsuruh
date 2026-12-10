@@ -40,6 +40,7 @@ export type CheckListItem = z.infer<typeof CheckListItem>;
 export const AnalyzeInput = z.object({
   text: z.string().trim().min(12, "Ceritakan minimal satu kalimat.").max(2000),
   mode: JobMode.optional(),
+  category: JobCategory.optional(),
   location: z
     .object({
       label: z.string().max(160).optional(),

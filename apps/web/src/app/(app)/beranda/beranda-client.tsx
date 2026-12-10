@@ -334,7 +334,7 @@ export function BerandaClient() {
                   <h2 style={{ fontSize: 15 }}>Butuh bantuan cepat?</h2>
                 </div>
                 <p className="small muted" style={{ lineHeight: 1.5 }}>
-                  Tulis kebutuhanmu, AI kami rapikan jadi tugas dan harga wajar.
+                  Tulis kebutuhanmu, AI kami rapikan jadi tugas yang jelas.
                 </p>
                 <Button asChild block className="mt-12">
                   <Link href="/tugas/baru">

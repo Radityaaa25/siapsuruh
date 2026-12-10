@@ -154,6 +154,25 @@ export function TugasDetailClient() {
             <p className="small muted mt-8" style={{ lineHeight: 1.6 }}>
               {job.description}
             </p>
+            {job.photos?.length ? (
+              <div className="row gap-8 wrap mt-12">
+                {job.photos.map((photo, index) => (
+                  <div
+                    key={photo}
+                    role="img"
+                    aria-label={`Foto tugas ${index + 1}`}
+                    style={{
+                      width: 96,
+                      height: 96,
+                      borderRadius: 12,
+                      backgroundImage: `url(${photo})`,
+                      backgroundSize: "cover",
+                      backgroundPosition: "center",
+                    }}
+                  />
+                ))}
+              </div>
+            ) : null}
 
             <div className="detail-price mt-16">
               <div>

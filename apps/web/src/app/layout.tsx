@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     template: "%s — Siapsuruh",
   },
   description:
-    "Marketplace micro-job di Indonesia. Tulis kebutuhanmu, AI merapikan jadi checklist dan harga wajar. Dana aman di escrow sampai selesai.",
+    "Marketplace micro-job di Indonesia. Tulis kebutuhanmu, AI merapikan jadi checklist. Harga kamu tentukan sendiri, dana aman di escrow sampai selesai.",
   applicationName: "Siapsuruh",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, statusBarStyle: "default", title: "Siapsuruh" },
