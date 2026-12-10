@@ -2,15 +2,20 @@
 
 import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDemo } from "@/components/demo-provider";
 import { HomeCarousel } from "@/components/home-carousel";
 import { JobCard } from "@/components/job-card";
 import { formatRupiah } from "@/lib/demo-data";
 
+const RADIUS_METERS: Record<string, number> = { "1 km": 1000, "2 km": 2000, "5 km": 5000 };
+
 export function BerandaClient() {
-  const { state } = useDemo();
+  const { state, unread } = useDemo();
+  const router = useRouter();
+  const feedAnchorRef = useRef<HTMLDivElement>(null);
   const [radius, setRadius] = useState("1 km");
   const [tab, setTab] = useState("terdekat");
 
@@ -23,14 +28,23 @@ export function BerandaClient() {
     .join("")
     .toUpperCase();
 
+  const radiusMeters = RADIUS_METERS[radius] ?? 1000;
   const nearby = useMemo(
-    () => state.feed.filter((job) => job.status === "open" && job.mode === "offline"),
-    [state.feed],
+    () =>
+      state.feed.filter(
+        (job) => job.status === "open" && job.mode === "offline" && job.distanceM <= radiusMeters,
+      ),
+    [state.feed, radiusMeters],
   );
   const online = useMemo(
     () => state.feed.filter((job) => job.status === "open" && job.mode === "online"),
     [state.feed],
   );
+
+  const showNearby = () => {
+    setTab("terdekat");
+    feedAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   return (
     <>
@@ -58,15 +72,11 @@ export function BerandaClient() {
               </div>
               <Link className="icon-btn icon-btn--bell" href="/notifikasi" aria-label="Notifikasi">
                 <Icon name="bell" />
-                <span className="dot-alert" />
+                {unread > 0 ? <span className="dot-alert" /> : null}
               </Link>
             </div>
             <div className="home-head-sub">
-              <button
-                type="button"
-                className="home-loc"
-                onClick={() => toast.info("Pilih area lain akan tersedia lewat peta.")}
-              >
+              <button type="button" className="home-loc" onClick={() => router.push("/peta")}>
                 <Icon name="map-pin" className="icon--sm" />
                 <span>Dago, Bandung</span>
                 <Icon name="chevron-down" className="icon--sm" />
@@ -113,21 +123,26 @@ export function BerandaClient() {
                 Tugas baru masuk di Dago!
               </div>
               <div style={{ fontSize: 12.5, opacity: 0.85 }}>
-                3 tugas offline dalam radius 1 km.
+                {nearby.length > 0
+                  ? `${nearby.length} tugas offline dalam radius ${radius}.`
+                  : `Belum ada tugas offline di radius ${radius}. Coba perluas radius.`}
               </div>
             </div>
           </div>
           <Button
             size="sm"
             style={{ background: "#fff", color: "var(--primary-ink)" }}
-            onClick={() => toast.success("Feed diperbarui. 3 tugas terbaru ditampilkan.")}
+            onClick={() => {
+              showNearby();
+              toast.success(`${nearby.length} tugas offline dalam radius ${radius}.`);
+            }}
           >
             Lihat
           </Button>
         </div>
       </div>
 
-      <div className="segmented mb-16" role="tablist" aria-label="Jenis tugas">
+      <div ref={feedAnchorRef} className="segmented mb-16" role="tablist" aria-label="Jenis tugas">
         <button
           type="button"
           role="tab"
@@ -181,9 +196,22 @@ export function BerandaClient() {
 
           <div className="grid-2">
             <div className="feed-grid">
-              {nearby.map((job) => (
-                <JobCard key={job.id} job={job} />
-              ))}
+              {nearby.length > 0 ? (
+                nearby.map((job) => <JobCard key={job.id} job={job} />)
+              ) : (
+                <Card className="card--pad center" style={{ gridColumn: "1 / -1" }}>
+                  <div className="empty" style={{ padding: "24px 12px" }}>
+                    <div className="empty-icon">
+                      <Icon name="map-pin" />
+                    </div>
+                    <h3>Belum ada tugas di radius {radius}</h3>
+                    <p>Coba perluas radius untuk melihat tugas offline lain di sekitarmu.</p>
+                    <Button size="sm" className="mt-12" onClick={() => setRadius("5 km")}>
+                      Perluas ke 5 km
+                    </Button>
+                  </div>
+                </Card>
+              )}
             </div>
 
             <aside className="stack sticky-col">
@@ -294,9 +322,24 @@ export function BerandaClient() {
             </span>
           </div>
           <div className="feed-grid">
-            {online.map((job) => (
-              <JobCard key={job.id} job={job} />
-            ))}
+            {online.length > 0 ? (
+              online.map((job) => <JobCard key={job.id} job={job} />)
+            ) : (
+              <Card className="card--pad center" style={{ gridColumn: "1 / -1" }}>
+                <div className="empty" style={{ padding: "24px 12px" }}>
+                  <div className="empty-icon">
+                    <Icon name="bolt" />
+                  </div>
+                  <h3>Belum ada tugas online</h3>
+                  <p>Posting kebutuhanmu dan biarkan Solver di seluruh Indonesia membantunya.</p>
+                  <Button asChild className="mt-12">
+                    <Link href="/tugas/baru">
+                      <Icon name="plus" /> Posting tugas
+                    </Link>
+                  </Button>
+                </div>
+              </Card>
+            )}
           </div>
         </section>
       ) : null}

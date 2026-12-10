@@ -45,11 +45,24 @@ export function HomeCarousel() {
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
+    let frame = 0;
+    let last = 0;
+    const update = () => {
+      frame = 0;
+      const next = Math.round(track.scrollLeft / track.clientWidth);
+      if (next !== last) {
+        last = next;
+        setActive(next);
+      }
+    };
     const onScroll = () => {
-      setActive(Math.round(track.scrollLeft / track.clientWidth));
+      if (!frame) frame = requestAnimationFrame(update);
     };
     track.addEventListener("scroll", onScroll, { passive: true });
-    return () => track.removeEventListener("scroll", onScroll);
+    return () => {
+      track.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, []);
 
   useEffect(() => {
@@ -137,6 +150,7 @@ export function HomeCarousel() {
                   alt={s.alt}
                   width={1200}
                   height={675}
+                  decoding="async"
                   loading={i === 0 ? "eager" : "lazy"}
                   fetchPriority={i === 0 ? "high" : undefined}
                 />
