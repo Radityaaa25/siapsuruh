@@ -401,344 +401,462 @@ export function MasukClient({
     <main className="auth-screen">
       <div className="auth-glow" aria-hidden="true" />
       <div className="auth-inner">
-        <div className="auth-topbar">
-          <Link className="auth-back" href="/" aria-label="Kembali ke beranda">
-            <Icon name="arrow-left" />
-          </Link>
-          <span className="auth-pill">
-            <Icon name="shield-check" /> Aman & terenkripsi
-          </span>
-        </div>
-
-        <div className="auth-brand">
-          <div className="auth-brand-row">
-            <span className="brand-mark">
-              <Icon name="handshake" />
-            </span>
-            <span className="auth-wordmark">
-              <span>Siap</span>suruh
+        <div className="auth-hero">
+          <div className="auth-topbar">
+            <Link className="auth-back" href="/onboarding" aria-label="Kembali ke onboarding">
+              <Icon name="arrow-left" />
+            </Link>
+            <span className="auth-pill">
+              <Icon name="shield-check" /> Aman & terenkripsi
             </span>
           </div>
-          <h1 className="auth-title">{title}</h1>
-          <p className="auth-sub">{subtitle}</p>
+
+          <div className="auth-devices" aria-hidden="true">
+            <div className="dv-laptop">
+              <div className="dv-laptop-screen">
+                <div className="dv-app">
+                  <div className="dv-side">
+                    <span className="dv-brand">
+                      Siap<span>suruh</span>
+                    </span>
+                    <span className="dv-nav is-active">
+                      <Icon name="home" /> Beranda
+                    </span>
+                    <span className="dv-nav">
+                      <Icon name="map" /> Peta
+                    </span>
+                    <span className="dv-nav">
+                      <Icon name="clipboard" /> Tugasku
+                    </span>
+                    <span className="dv-nav">
+                      <Icon name="wallet" /> Dompet
+                    </span>
+                  </div>
+                  <div className="dv-main">
+                    <div className="dv-topbar">
+                      <div className="dv-topbar-text">
+                        <strong>Halo, Rani</strong>
+                        <small>Dago · radius 1 km</small>
+                      </div>
+                      <span className="dv-balance">Rp120.000</span>
+                    </div>
+                    <div className="dv-hero-block">
+                      <span className="dv-hero-eyebrow">
+                        <span className="dv-live" /> Peluang hari ini
+                      </span>
+                      <strong>3 tugas menunggu di sekitarmu</strong>
+                    </div>
+                    <div className="dv-card">
+                      <span className="dv-ico tint-teal">
+                        <Icon name="package" />
+                      </span>
+                      <div className="dv-card-lines">
+                        <strong>Angkat barang</strong>
+                        <small>3 kg · 1,2 km</small>
+                      </div>
+                      <span className="dv-price">Rp35.000</span>
+                    </div>
+                    <div className="dv-card">
+                      <span className="dv-ico tint-amber">
+                        <Icon name="shopping-bag" />
+                      </span>
+                      <div className="dv-card-lines">
+                        <strong>Antri &amp; belanja</strong>
+                        <small>Sayur · 2 km</small>
+                      </div>
+                      <span className="dv-price">Rp25.000</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="dv-laptop-base" />
+            </div>
+
+            <div className="dv-phone">
+              <span className="dv-phone-notch" />
+              <div className="dv-phone-screen">
+                <div className="dv-phone-top">
+                  <span className="dv-phone-brand">
+                    Siap<span>suruh</span>
+                  </span>
+                  <div className="dv-phone-greet">
+                    <strong>Halo, Rani</strong>
+                    <small>Rp120.000</small>
+                  </div>
+                </div>
+                <div className="dv-phone-hero">3 tugas di sekitarmu</div>
+                <div className="dv-phone-card">
+                  <span className="dv-phone-ico tint-teal">
+                    <Icon name="package" />
+                  </span>
+                  <div>
+                    <strong>Angkat barang</strong>
+                    <small>Rp35.000</small>
+                  </div>
+                </div>
+                <div className="dv-phone-card">
+                  <span className="dv-phone-ico tint-amber">
+                    <Icon name="shopping-bag" />
+                  </span>
+                  <div>
+                    <strong>Antri &amp; belanja</strong>
+                    <small>Rp25.000</small>
+                  </div>
+                </div>
+                <div className="dv-phone-bnav">
+                  <Icon name="home" />
+                  <Icon name="map" />
+                  <span className="dv-phone-plus">
+                    <Icon name="plus" />
+                  </span>
+                  <Icon name="clipboard" />
+                  <Icon name="user" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="auth-brand">
+            <div className="auth-brand-row">
+              <span className="brand-mark">
+                <Icon name="handshake" />
+              </span>
+              <span className="auth-wordmark">
+                <span>Siap</span>suruh
+              </span>
+            </div>
+            <h1 className="auth-title">{title}</h1>
+            <p className="auth-sub">{subtitle}</p>
+          </div>
         </div>
 
-        <div className="auth-card">
-          {!isReset ? (
-            <div
-              className="segmented auth-segmented"
-              role="tablist"
-              aria-label="Pilih masuk atau daftar"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "masuk"}
-                className={mode === "masuk" ? "is-active" : ""}
-                onClick={() => changeMode("masuk")}
+        <div className="auth-panel">
+          <div className="auth-card">
+            {!isReset ? (
+              <div
+                className="segmented auth-segmented"
+                role="tablist"
+                aria-label="Pilih masuk atau daftar"
               >
-                Masuk
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "daftar"}
-                className={mode === "daftar" ? "is-active" : ""}
-                onClick={() => changeMode("daftar")}
-              >
-                Daftar
-              </button>
-            </div>
-          ) : null}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "masuk"}
+                  className={mode === "masuk" ? "is-active" : ""}
+                  onClick={() => changeMode("masuk")}
+                >
+                  Masuk
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "daftar"}
+                  className={mode === "daftar" ? "is-active" : ""}
+                  onClick={() => changeMode("daftar")}
+                >
+                  Daftar
+                </button>
+              </div>
+            ) : null}
 
-          {error ? (
-            <div className="notice notice--danger auth-notice" role="alert">
-              <Icon name="warning" />
-              <span>{error}</span>
-            </div>
-          ) : null}
-          {notice ? (
-            <div className="notice notice--success auth-notice" role="status">
-              <Icon name="check-circle" />
-              <span>{notice}</span>
-            </div>
-          ) : null}
+            {error ? (
+              <div className="notice notice--danger auth-notice" role="alert">
+                <Icon name="warning" />
+                <span>{error}</span>
+              </div>
+            ) : null}
+            {notice ? (
+              <div className="notice notice--success auth-notice" role="status">
+                <Icon name="check-circle" />
+                <span>{notice}</span>
+              </div>
+            ) : null}
 
-          {isReset ? (
-            <form className="auth-form" onSubmit={submitReset}>
-              {resetSession === "missing" ? (
-                <div className="notice notice--warning" role="alert">
-                  <Icon name="info" />
+            {isReset ? (
+              <form className="auth-form" onSubmit={submitReset}>
+                {resetSession === "missing" ? (
+                  <div className="notice notice--warning" role="alert">
+                    <Icon name="info" />
+                    <span>
+                      Sesi reset tidak ditemukan atau sudah kedaluwarsa. Minta tautan baru dulu.
+                    </span>
+                  </div>
+                ) : null}
+
+                <Field
+                  label="Kata sandi baru"
+                  hint={
+                    <>
+                      <Icon name="info" /> Minimal 8 karakter.
+                    </>
+                  }
+                >
+                  <PasswordInput
+                    id="new-password"
+                    value={password}
+                    onChange={setPassword}
+                    autoComplete="new-password"
+                    placeholder="Minimal 8 karakter"
+                    minLength={MIN_PASSWORD}
+                    show={showPassword}
+                    onToggle={() => setShowPassword((value) => !value)}
+                  />
+                </Field>
+
+                <Field label="Ulangi kata sandi baru">
+                  <PasswordInput
+                    id="confirm-new-password"
+                    value={confirmPassword}
+                    onChange={setConfirmPassword}
+                    autoComplete="new-password"
+                    placeholder="Ulangi kata sandi"
+                    minLength={MIN_PASSWORD}
+                    show={showConfirm}
+                    onToggle={() => setShowConfirm((value) => !value)}
+                  />
+                </Field>
+
+                {turnstileKey ? (
+                  <Turnstile key={captchaNonce} siteKey={turnstileKey} onToken={setCaptchaToken} />
+                ) : null}
+
+                <Button
+                  type="submit"
+                  size="lg"
+                  block
+                  className="auth-submit"
+                  disabled={busy || resetSession !== "ready"}
+                >
+                  {busy ? (
+                    <>
+                      <span className="spinner" /> Menyimpan…
+                    </>
+                  ) : (
+                    "Simpan kata sandi"
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  block
+                  onClick={() => changeMode("masuk")}
+                  disabled={busy}
+                >
+                  Kembali ke halaman masuk
+                </Button>
+              </form>
+            ) : mode === "masuk" ? (
+              <form className="auth-form" onSubmit={submit}>
+                <Field label="Email">
+                  <Input
+                    icon="mail"
+                    id="email"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    placeholder="nama@email.com"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    required
+                  />
+                </Field>
+
+                <Field
+                  label={
+                    <span className="auth-label-row">
+                      <span>Kata sandi</span>
+                      <button
+                        type="button"
+                        className="auth-link"
+                        onClick={sendResetLink}
+                        disabled={busy}
+                      >
+                        Lupa kata sandi?
+                      </button>
+                    </span>
+                  }
+                >
+                  <PasswordInput
+                    id="password"
+                    value={password}
+                    onChange={setPassword}
+                    autoComplete="current-password"
+                    placeholder="Kata sandi kamu"
+                    show={showPassword}
+                    onToggle={() => setShowPassword((value) => !value)}
+                  />
+                </Field>
+
+                {turnstileKey ? (
+                  <Turnstile key={captchaNonce} siteKey={turnstileKey} onToken={setCaptchaToken} />
+                ) : null}
+
+                <Button type="submit" size="lg" block className="auth-submit" disabled={busy}>
+                  {busy ? (
+                    <>
+                      <span className="spinner" /> Memproses…
+                    </>
+                  ) : (
+                    "Masuk"
+                  )}
+                </Button>
+
+                <div className="divider-label">atau lanjutkan dengan</div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="btn--block auth-google"
+                  onClick={signInWithGoogle}
+                  disabled={busy}
+                >
+                  <GoogleIcon />
+                  Lanjutkan dengan Google
+                </Button>
+
+                <p className="auth-alt">
+                  Atau{" "}
+                  <button
+                    type="button"
+                    className="auth-link"
+                    onClick={sendMagicLink}
+                    disabled={busy}
+                  >
+                    kirim magic link ke email
+                  </button>
+                </p>
+              </form>
+            ) : (
+              <form className="auth-form" onSubmit={submit}>
+                <Field label="Nama lengkap">
+                  <Input
+                    icon="user"
+                    id="fullname"
+                    autoComplete="name"
+                    placeholder="Contoh: Rani Putri"
+                    minLength={2}
+                    value={fullName}
+                    onChange={(event) => setFullName(event.target.value)}
+                    required
+                  />
+                </Field>
+
+                <Field label="Email">
+                  <Input
+                    icon="mail"
+                    id="email2"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    placeholder="nama@email.com"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    required
+                  />
+                </Field>
+
+                <Field
+                  label="Kata sandi"
+                  hint={
+                    <>
+                      <Icon name="info" /> Minimal 8 karakter, campur huruf & angka.
+                    </>
+                  }
+                >
+                  <PasswordInput
+                    id="password2"
+                    value={password}
+                    onChange={setPassword}
+                    autoComplete="new-password"
+                    placeholder="Minimal 8 karakter"
+                    minLength={MIN_PASSWORD}
+                    show={showPassword}
+                    onToggle={() => setShowPassword((value) => !value)}
+                  />
+                </Field>
+
+                <Field label="Ulangi kata sandi">
+                  <PasswordInput
+                    id="confirm-password"
+                    value={confirmPassword}
+                    onChange={setConfirmPassword}
+                    autoComplete="new-password"
+                    placeholder="Ulangi kata sandi"
+                    minLength={MIN_PASSWORD}
+                    show={showConfirm}
+                    onToggle={() => setShowConfirm((value) => !value)}
+                  />
+                </Field>
+
+                {turnstileKey ? (
+                  <Turnstile key={captchaNonce} siteKey={turnstileKey} onToken={setCaptchaToken} />
+                ) : null}
+
+                <label className="check-row auth-check">
+                  <input
+                    type="checkbox"
+                    checked={agreed}
+                    onChange={(event) => setAgreed(event.target.checked)}
+                    required
+                  />
                   <span>
-                    Sesi reset tidak ditemukan atau sudah kedaluwarsa. Minta tautan baru dulu.
+                    Saya menyetujui{" "}
+                    <Link href="/kebijakan-privasi" className="auth-inline-link">
+                      Kebijakan Privasi
+                    </Link>{" "}
+                    dan{" "}
+                    <Link href="/syarat" className="auth-inline-link">
+                      Syarat Layanan
+                    </Link>
+                    .
+                  </span>
+                </label>
+                <label className="check-row auth-check">
+                  <input
+                    type="checkbox"
+                    checked={adult}
+                    onChange={(event) => setAdult(event.target.checked)}
+                    required
+                  />
+                  <span>Saya berusia 18 tahun atau lebih.</span>
+                </label>
+
+                <Button type="submit" size="lg" block className="auth-submit" disabled={busy}>
+                  {busy ? (
+                    <>
+                      <span className="spinner" /> Membuat akun…
+                    </>
+                  ) : (
+                    "Buat Akun Siapsuruh"
+                  )}
+                </Button>
+
+                <div className="divider-label">atau daftar dengan</div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="btn--block auth-google"
+                  onClick={signInWithGoogle}
+                  disabled={busy}
+                >
+                  <GoogleIcon />
+                  Daftar dengan Google
+                </Button>
+
+                <div className="notice notice--info">
+                  <Icon name="shield" />
+                  <span>
+                    Kami tidak pernah meminta kode OTP, PIN, atau akses rekening lewat chat.
                   </span>
                 </div>
-              ) : null}
+              </form>
+            )}
+          </div>
 
-              <Field
-                label="Kata sandi baru"
-                hint={
-                  <>
-                    <Icon name="info" /> Minimal 8 karakter.
-                  </>
-                }
-              >
-                <PasswordInput
-                  id="new-password"
-                  value={password}
-                  onChange={setPassword}
-                  autoComplete="new-password"
-                  placeholder="Minimal 8 karakter"
-                  minLength={MIN_PASSWORD}
-                  show={showPassword}
-                  onToggle={() => setShowPassword((value) => !value)}
-                />
-              </Field>
-
-              <Field label="Ulangi kata sandi baru">
-                <PasswordInput
-                  id="confirm-new-password"
-                  value={confirmPassword}
-                  onChange={setConfirmPassword}
-                  autoComplete="new-password"
-                  placeholder="Ulangi kata sandi"
-                  minLength={MIN_PASSWORD}
-                  show={showConfirm}
-                  onToggle={() => setShowConfirm((value) => !value)}
-                />
-              </Field>
-
-              {turnstileKey ? (
-                <Turnstile key={captchaNonce} siteKey={turnstileKey} onToken={setCaptchaToken} />
-              ) : null}
-
-              <Button type="submit" size="lg" block disabled={busy || resetSession !== "ready"}>
-                {busy ? (
-                  <>
-                    <span className="spinner" /> Menyimpan…
-                  </>
-                ) : (
-                  "Simpan kata sandi"
-                )}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                block
-                onClick={() => changeMode("masuk")}
-                disabled={busy}
-              >
-                Kembali ke halaman masuk
-              </Button>
-            </form>
-          ) : mode === "masuk" ? (
-            <form className="auth-form" onSubmit={submit}>
-              <Button
-                type="button"
-                variant="outline"
-                className="btn--block auth-google"
-                onClick={signInWithGoogle}
-                disabled={busy}
-              >
-                <GoogleIcon />
-                Lanjutkan dengan Google
-              </Button>
-
-              <div className="divider-label">atau pakai email</div>
-
-              <Field label="Email">
-                <Input
-                  icon="mail"
-                  id="email"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  placeholder="nama@email.com"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  required
-                />
-              </Field>
-
-              <Field
-                label={
-                  <span className="auth-label-row">
-                    <span>Kata sandi</span>
-                    <button
-                      type="button"
-                      className="auth-link"
-                      onClick={sendResetLink}
-                      disabled={busy}
-                    >
-                      Lupa kata sandi?
-                    </button>
-                  </span>
-                }
-              >
-                <PasswordInput
-                  id="password"
-                  value={password}
-                  onChange={setPassword}
-                  autoComplete="current-password"
-                  placeholder="Kata sandi kamu"
-                  show={showPassword}
-                  onToggle={() => setShowPassword((value) => !value)}
-                />
-              </Field>
-
-              {turnstileKey ? (
-                <Turnstile key={captchaNonce} siteKey={turnstileKey} onToken={setCaptchaToken} />
-              ) : null}
-
-              <Button type="submit" size="lg" block disabled={busy}>
-                {busy ? (
-                  <>
-                    <span className="spinner" /> Memproses…
-                  </>
-                ) : (
-                  "Masuk"
-                )}
-              </Button>
-
-              <p className="auth-alt">
-                Atau{" "}
-                <button type="button" className="auth-link" onClick={sendMagicLink} disabled={busy}>
-                  kirim magic link ke email
-                </button>
-              </p>
-            </form>
-          ) : (
-            <form className="auth-form" onSubmit={submit}>
-              <Button
-                type="button"
-                variant="outline"
-                className="btn--block auth-google"
-                onClick={signInWithGoogle}
-                disabled={busy}
-              >
-                <GoogleIcon />
-                Daftar dengan Google
-              </Button>
-
-              <div className="divider-label">atau pakai email</div>
-
-              <Field label="Nama lengkap">
-                <Input
-                  icon="user"
-                  id="fullname"
-                  autoComplete="name"
-                  placeholder="Contoh: Rani Putri"
-                  minLength={2}
-                  value={fullName}
-                  onChange={(event) => setFullName(event.target.value)}
-                  required
-                />
-              </Field>
-
-              <Field label="Email">
-                <Input
-                  icon="mail"
-                  id="email2"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  placeholder="nama@email.com"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  required
-                />
-              </Field>
-
-              <Field
-                label="Kata sandi"
-                hint={
-                  <>
-                    <Icon name="info" /> Minimal 8 karakter, campur huruf & angka.
-                  </>
-                }
-              >
-                <PasswordInput
-                  id="password2"
-                  value={password}
-                  onChange={setPassword}
-                  autoComplete="new-password"
-                  placeholder="Minimal 8 karakter"
-                  minLength={MIN_PASSWORD}
-                  show={showPassword}
-                  onToggle={() => setShowPassword((value) => !value)}
-                />
-              </Field>
-
-              <Field label="Ulangi kata sandi">
-                <PasswordInput
-                  id="confirm-password"
-                  value={confirmPassword}
-                  onChange={setConfirmPassword}
-                  autoComplete="new-password"
-                  placeholder="Ulangi kata sandi"
-                  minLength={MIN_PASSWORD}
-                  show={showConfirm}
-                  onToggle={() => setShowConfirm((value) => !value)}
-                />
-              </Field>
-
-              {turnstileKey ? (
-                <Turnstile key={captchaNonce} siteKey={turnstileKey} onToken={setCaptchaToken} />
-              ) : null}
-
-              <label className="check-row auth-check">
-                <input
-                  type="checkbox"
-                  checked={agreed}
-                  onChange={(event) => setAgreed(event.target.checked)}
-                  required
-                />
-                <span>
-                  Saya menyetujui{" "}
-                  <Link href="/kebijakan-privasi" className="auth-inline-link">
-                    Kebijakan Privasi
-                  </Link>{" "}
-                  dan{" "}
-                  <Link href="/syarat" className="auth-inline-link">
-                    Syarat Layanan
-                  </Link>
-                  .
-                </span>
-              </label>
-              <label className="check-row auth-check">
-                <input
-                  type="checkbox"
-                  checked={adult}
-                  onChange={(event) => setAdult(event.target.checked)}
-                  required
-                />
-                <span>Saya berusia 18 tahun atau lebih.</span>
-              </label>
-
-              <Button type="submit" size="lg" block disabled={busy}>
-                {busy ? (
-                  <>
-                    <span className="spinner" /> Membuat akun…
-                  </>
-                ) : (
-                  "Buat Akun Siapsuruh"
-                )}
-              </Button>
-
-              <div className="notice notice--info">
-                <Icon name="shield" />
-                <span>
-                  Kami tidak pernah meminta kode OTP, PIN, atau akses rekening lewat chat.
-                </span>
-              </div>
-            </form>
-          )}
+          <p className="legal-links">
+            Dengan lanjut, kamu setuju <Link href="/syarat">Syarat</Link> &{" "}
+            <Link href="/kebijakan-privasi">Privasi</Link>.
+          </p>
         </div>
-
-        <p className="legal-links">
-          Dengan lanjut, kamu setuju <Link href="/syarat">Syarat</Link> &{" "}
-          <Link href="/kebijakan-privasi">Privasi</Link>.
-        </p>
       </div>
     </main>
   );

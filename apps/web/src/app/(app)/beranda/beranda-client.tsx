@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useDemo } from "@/components/demo-provider";
+import { HomeCarousel } from "@/components/home-carousel";
 import { JobCard } from "@/components/job-card";
 import { formatRupiah } from "@/lib/demo-data";
 
@@ -47,6 +48,8 @@ export function BerandaClient() {
           </Link>
         </div>
       </div>
+
+      <HomeCarousel />
 
       <div
         className="card card--pad mb-16"
