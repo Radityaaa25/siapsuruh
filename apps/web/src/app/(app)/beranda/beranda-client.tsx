@@ -2,22 +2,23 @@
 
 import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDemo } from "@/components/demo-provider";
 import { HomeCarousel } from "@/components/home-carousel";
 import { JobCard } from "@/components/job-card";
+import { LocationPicker } from "@/components/location-picker";
 import { formatRupiah } from "@/lib/demo-data";
-
-const RADIUS_METERS: Record<string, number> = { "1 km": 1000, "2 km": 2000, "5 km": 5000 };
+import { areaLabel, distanceToJob, RADIUS_METERS } from "@/lib/geo";
+import { type UserLocation, useUserLocation } from "@/lib/use-user-location";
 
 export function BerandaClient() {
   const { state, unread } = useDemo();
-  const router = useRouter();
+  const { location, setLocation, requestGps } = useUserLocation();
   const feedAnchorRef = useRef<HTMLDivElement>(null);
   const [radius, setRadius] = useState("1 km");
   const [tab, setTab] = useState("terdekat");
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const firstName = state.profile.name.split(" ")[0];
   const initials = state.profile.name
@@ -29,13 +30,14 @@ export function BerandaClient() {
     .toUpperCase();
 
   const radiusMeters = RADIUS_METERS[radius] ?? 1000;
-  const nearby = useMemo(
-    () =>
-      state.feed.filter(
-        (job) => job.status === "open" && job.mode === "offline" && job.distanceM <= radiusMeters,
-      ),
-    [state.feed, radiusMeters],
-  );
+  const nearby = useMemo(() => {
+    if (!location) return [];
+    return state.feed
+      .filter((job) => job.status === "open" && job.mode === "offline")
+      .map((job) => ({ job, distance: distanceToJob(location, job) }))
+      .filter((item) => item.distance <= radiusMeters)
+      .sort((first, second) => first.distance - second.distance);
+  }, [state.feed, radiusMeters, location]);
   const online = useMemo(
     () => state.feed.filter((job) => job.status === "open" && job.mode === "online"),
     [state.feed],
@@ -44,6 +46,23 @@ export function BerandaClient() {
   const showNearby = () => {
     setTab("terdekat");
     feedAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const applyLocation = (next: UserLocation) => {
+    setLocation(next);
+    setPickerOpen(false);
+    toast.success(`Lokasi diatur ke ${next.label}.`);
+  };
+
+  const handleGps = async () => {
+    const result = await requestGps();
+    if (result.ok) {
+      setPickerOpen(false);
+      toast.success(`Lokasi diperbarui: ${result.location.label}.`);
+    } else {
+      toast.error(result.error);
+    }
+    return result;
   };
 
   return (
@@ -76,9 +95,18 @@ export function BerandaClient() {
               </Link>
             </div>
             <div className="home-head-sub">
-              <button type="button" className="home-loc" onClick={() => router.push("/peta")}>
+              <button
+                type="button"
+                className={`home-loc${location ? "" : " is-empty"}`}
+                onClick={() => setPickerOpen(true)}
+                title={
+                  location
+                    ? `${location.label}${location.sublabel ? ` · ${location.sublabel}` : ""}`
+                    : "Atur lokasi"
+                }
+              >
                 <Icon name="map-pin" className="icon--sm" />
-                <span>Dago, Bandung</span>
+                <span>{location?.label ?? "Atur lokasi"}</span>
                 <Icon name="chevron-down" className="icon--sm" />
               </button>
               <Link className="balance-chip balance-chip--gold" href="/dompet">
@@ -95,49 +123,39 @@ export function BerandaClient() {
         </div>
       </div>
 
-      <div
-        className="card card--pad mb-16"
-        style={{
-          background: "linear-gradient(120deg,#12395a,#2f5f87)",
-          border: 0,
-          color: "#fff",
-          boxShadow: "0 10px 24px rgba(18,57,90,.2)",
-        }}
-      >
+      <div className="home-promo">
         <div className="row--between gap-12">
-          <div className="row gap-10">
-            <span
-              style={{
-                width: 42,
-                height: 42,
-                borderRadius: 12,
-                background: "rgba(255,255,255,.14)",
-                display: "grid",
-                placeItems: "center",
-              }}
-            >
-              <Icon name="bolt" />
+          <div className="row gap-12">
+            <span className="home-promo-icon" aria-hidden="true">
+              <Icon name={location ? "sparkles" : "map-pin"} />
             </span>
             <div>
-              <div className="strong" style={{ fontSize: 15 }}>
-                Tugas baru masuk di Dago!
+              <div className="home-promo-title">
+                {location ? `Tugas baru di ${areaLabel(location.label)}` : "Atur lokasi dulu, yuk"}
               </div>
-              <div style={{ fontSize: 12.5, opacity: 0.85 }}>
-                {nearby.length > 0
-                  ? `${nearby.length} tugas offline dalam radius ${radius}.`
-                  : `Belum ada tugas offline di radius ${radius}. Coba perluas radius.`}
+              <div className="home-promo-sub">
+                {location
+                  ? nearby.length > 0
+                    ? `${nearby.length} tugas offline dalam radius ${radius}.`
+                    : `Belum ada tugas offline dalam radius ${radius}. Coba perluas.`
+                  : "Pilih kota/kabupaten atau pakai lokasi aktif untuk lihat tugas di sekitarmu."}
               </div>
             </div>
           </div>
           <Button
             size="sm"
-            style={{ background: "#fff", color: "var(--primary-ink)" }}
+            variant="outline"
+            className="home-promo-btn"
             onClick={() => {
+              if (!location) {
+                setPickerOpen(true);
+                return;
+              }
               showNearby();
               toast.success(`${nearby.length} tugas offline dalam radius ${radius}.`);
             }}
           >
-            Lihat
+            {location ? "Lihat" : "Atur"}
           </Button>
         </div>
       </div>
@@ -197,18 +215,34 @@ export function BerandaClient() {
           <div className="grid-2">
             <div className="feed-grid">
               {nearby.length > 0 ? (
-                nearby.map((job) => <JobCard key={job.id} job={job} />)
+                nearby.map(({ job, distance }) => (
+                  <JobCard key={job.id} job={job} distanceM={distance} />
+                ))
               ) : (
                 <Card className="card--pad center" style={{ gridColumn: "1 / -1" }}>
                   <div className="empty" style={{ padding: "24px 12px" }}>
                     <div className="empty-icon">
-                      <Icon name="map-pin" />
+                      <Icon name={location ? "map-pin" : "location-off"} />
                     </div>
-                    <h3>Belum ada tugas di radius {radius}</h3>
-                    <p>Coba perluas radius untuk melihat tugas offline lain di sekitarmu.</p>
-                    <Button size="sm" className="mt-12" onClick={() => setRadius("5 km")}>
-                      Perluas ke 5 km
-                    </Button>
+                    <h3>
+                      {location
+                        ? `Belum ada tugas di radius ${radius} dari ${areaLabel(location.label)}`
+                        : "Lokasi belum diatur"}
+                    </h3>
+                    <p>
+                      {location
+                        ? "Coba perluas radius atau ganti lokasi."
+                        : "Pilih kota/kabupaten atau gunakan lokasi aktif untuk melihat tugas offline di sekitarmu."}
+                    </p>
+                    {location ? (
+                      <Button size="sm" className="mt-12" onClick={() => setRadius("5 km")}>
+                        Perluas ke 5 km
+                      </Button>
+                    ) : (
+                      <Button size="sm" className="mt-12" onClick={() => setPickerOpen(true)}>
+                        <Icon name="my-location" /> Atur lokasi
+                      </Button>
+                    )}
                   </div>
                 </Card>
               )}
@@ -353,8 +387,9 @@ export function BerandaClient() {
               </div>
               <h3>Tugas dalam radius {radius}</h3>
               <p>
-                {nearby.length} tugas offline aktif di sekitar Dago. Buka peta untuk melihat
-                sebarannya.
+                {location
+                  ? `${nearby.length} tugas offline aktif di sekitar ${areaLabel(location.label)}. Buka peta untuk melihat sebarannya.`
+                  : "Atur lokasi dulu untuk melihat sebaran tugas offline di sekitarmu."}
               </p>
               <Button asChild className="mt-12">
                 <Link href="/peta">
@@ -365,6 +400,14 @@ export function BerandaClient() {
           </Card>
         </section>
       ) : null}
+
+      <LocationPicker
+        open={pickerOpen}
+        current={location}
+        onClose={() => setPickerOpen(false)}
+        onSelect={applyLocation}
+        onUseGps={handleGps}
+      />
     </>
   );
 }

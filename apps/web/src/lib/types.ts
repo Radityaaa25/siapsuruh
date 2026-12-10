@@ -14,6 +14,8 @@ export type Job = {
   distanceM: number;
   location: string;
   area: string;
+  lat?: number;
+  lng?: number;
   postedAt: string;
   duration: number;
   skills: string[];
