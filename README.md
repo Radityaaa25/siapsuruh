@@ -113,7 +113,7 @@ Pengembangan dilakukan per-fase di branch terpisah.
 - [x] Negosiasi + chat + notifikasi realtime + limit kredit per akun.
 - [x] Hardening keamanan (revoke fungsi uang, rate limit, validasi input).
 - [x] Perbaikan lifecycle core (identitas party, aksi async/rollback, guard status).
-- [ ] Dua lokasi (pickup + tujuan), bukti di tiap titik, alamat lengkap + link Google Maps.
+- [x] Dua lokasi (pickup + tujuan), bukti di tiap titik, alamat lengkap + link Google Maps.
 - [ ] Foto di chat.
 - [ ] Optimasi performa (realtime berfilter, pagination feed).
 - [ ] Fitur profil.

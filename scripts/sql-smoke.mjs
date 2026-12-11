@@ -530,6 +530,108 @@ async function main() {
   assert("anon denied job select", anonDenied, true);
   await q("reset role");
 
+  // --- Fase 3: two-location jobs and per-stop destination proof
+  const routeReq = await createUser("route@example.com", "Rute Requester");
+  await q("update public.user_accounts set wallet_balance_idr = 100000 where user_id = $1", [
+    routeReq,
+  ]);
+  await setActor(routeReq);
+  const routeJob = await createJob(routeReq, "Antar dokumen", 30000);
+  await q("select public.internal_set_job_stops($1, $2::jsonb)", [
+    routeJob,
+    JSON.stringify([
+      {
+        kind: "pickup",
+        label: "Kantor A",
+        area: "Dago",
+        address: "Jl. Ir. H. Juanda No. 1, Dago",
+        lat: -6.9,
+        lng: 107.6,
+      },
+      {
+        kind: "destination",
+        label: "Kantor B",
+        area: "Coblong",
+        address: "Jl. Dipati Ukur No. 2, Coblong",
+        lat: -6.89,
+        lng: 107.61,
+      },
+    ]),
+  ]);
+  const routeRow = await one(
+    "select is_route, route_distance_m from public.micro_jobs where id = $1",
+    [routeJob],
+  );
+  assert("route job flagged", routeRow.is_route, true);
+  const requesterStops = await q("select * from public.job_stops_for($1::uuid[])", [[routeJob]]);
+  assert("route has two stops", requesterStops.rows.length, 2);
+  assert(
+    "requester reads full stop address",
+    requesterStops.rows[0].address_text,
+    "Jl. Ir. H. Juanda No. 1, Dago",
+  );
+
+  await setActor(outsider, "aal1");
+  await q("reset role");
+  await q("set role authenticated");
+  const outsiderStops = await q("select * from public.job_stops_for($1::uuid[])", [[routeJob]]);
+  await q("reset role");
+  assert("outsider sees stop area", outsiderStops.rows.length, 2);
+  assert("outsider address masked", outsiderStops.rows[0].address_text, null);
+
+  await setActor(solver);
+  await one("select * from public.claim_job($1)", [routeJob]);
+  await one("select public.start_job($1, $2, $3, $4) as s", [routeJob, -6.9, 107.6, 10]);
+  const pickupStop = await one(
+    "select id from public.job_stops where job_id = $1 and kind = 'pickup'",
+    [routeJob],
+  );
+  const checkinProof = await one(
+    "select stop_id from public.job_proofs where job_id = $1 and kind = 'gps_checkin'",
+    [routeJob],
+  );
+  assert("pickup check-in linked to stop", checkinProof.stop_id, pickupStop.id);
+
+  let routeError = "";
+  try {
+    await one("select public.submit_job($1, null) as s", [routeJob]);
+  } catch (error) {
+    routeError = error.message;
+  }
+  assert("route submit needs any photo", routeError.includes("PROOF_REQUIRED"), true);
+
+  await q("reset role");
+  await q(
+    "insert into public.job_proofs (job_id, uploader_id, kind, storage_path) values ($1, $2, 'photo', $3)",
+    [routeJob, solver, `${routeJob}/generic.jpg`],
+  );
+  await setActor(solver);
+  let destinationError = "";
+  try {
+    await one("select public.submit_job($1, null) as s", [routeJob]);
+  } catch (error) {
+    destinationError = error.message;
+  }
+  assert(
+    "route submit requires destination proof",
+    destinationError.includes("DESTINATION_PROOF_REQUIRED"),
+    true,
+  );
+
+  const destinationStop = await one(
+    "select id from public.job_stops where job_id = $1 and kind = 'destination'",
+    [routeJob],
+  );
+  await q("reset role");
+  await q(
+    "insert into public.job_proofs (job_id, uploader_id, kind, storage_path, stop_id) values ($1, $2, 'photo', $3, $4)",
+    [routeJob, solver, `${routeJob}/destination.jpg`, destinationStop.id],
+  );
+  await setActor(solver);
+  const routeSubmit = await one("select public.submit_job($1, null) as s", [routeJob]);
+  await q("reset role");
+  assert("route submit after destination proof", routeSubmit.s, "submitted");
+
   // --- privilege hardening: money-moving RPCs are server-only
   const acl = await one(
     `select

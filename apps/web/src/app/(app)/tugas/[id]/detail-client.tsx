@@ -232,27 +232,61 @@ export function TugasDetailClient() {
 
           <Card className="card--pad">
             <div className="card-head">
-              <h2>Perkiraan lokasi</h2>
-              <Badge variant="outline" icon="lock">
-                Samar
+              <h2>{job.stops?.length ? "Rute tugas" : "Perkiraan lokasi"}</h2>
+              <Badge variant="outline" icon={job.stops?.length ? "navigation" : "lock"}>
+                {job.stops?.length ? "2 titik" : "Samar"}
               </Badge>
             </div>
-            <div className="row gap-10">
-              <span className="job-icon">
-                <Icon name="map-pin" />
-              </span>
-              <div className="grow">
-                <div className="strong" style={{ fontSize: 14.5 }}>
-                  ± {job.distanceM} m dari {job.area.split(",")[0]}
-                </div>
-                <div className="tiny">
-                  Alamat lengkap &amp; titik tepat dibuka setelah kesepakatan.
-                </div>
+            {job.stops?.length ? (
+              <div className="stack-sm">
+                {job.stops.map((stop, index) => (
+                  <div className="row gap-10 row--top" key={stop.id}>
+                    <span className="job-icon">
+                      <Icon name={stop.kind === "destination" ? "map-pin" : "package"} />
+                    </span>
+                    <div className="grow">
+                      <div className="strong" style={{ fontSize: 14.5 }}>
+                        {index + 1}. {stop.label}
+                      </div>
+                      {stop.area ? <div className="tiny">{stop.area}</div> : null}
+                      {stop.address ? (
+                        <div className="tiny">{stop.address}</div>
+                      ) : (
+                        <div className="tiny">Alamat lengkap dibuka setelah kesepakatan.</div>
+                      )}
+                    </div>
+                    <Button asChild variant="outline" size="sm">
+                      <a href={stop.mapsUrl} target="_blank" rel="noreferrer">
+                        Maps
+                      </a>
+                    </Button>
+                  </div>
+                ))}
+                {job.routeDistanceM ? (
+                  <div className="notice notice--neutral mt-8" style={{ fontSize: 12.5 }}>
+                    <Icon name="navigation" />
+                    <span>Perkiraan jarak rute ± {(job.routeDistanceM / 1000).toFixed(1)} km.</span>
+                  </div>
+                ) : null}
               </div>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/peta">Peta</Link>
-              </Button>
-            </div>
+            ) : (
+              <div className="row gap-10">
+                <span className="job-icon">
+                  <Icon name="map-pin" />
+                </span>
+                <div className="grow">
+                  <div className="strong" style={{ fontSize: 14.5 }}>
+                    ± {job.distanceM} m dari {job.area.split(",")[0]}
+                  </div>
+                  <div className="tiny">
+                    Alamat lengkap &amp; titik tepat dibuka setelah kesepakatan.
+                  </div>
+                </div>
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/peta">Peta</Link>
+                </Button>
+              </div>
+            )}
           </Card>
 
           <Card className="card--pad">

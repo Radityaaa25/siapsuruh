@@ -2,6 +2,20 @@ import type { AiPreview, JobCategory, JobMode, JobStatus } from "@siapsuruh/vali
 
 export type ChecklistItem = { id: string; label: string; done?: boolean };
 
+export type JobStop = {
+  id: string;
+  kind: "pickup" | "destination" | "waypoint";
+  label: string;
+  area: string;
+  address?: string;
+  notes?: string;
+  lat?: number;
+  lng?: number;
+  mapsUrl: string;
+};
+
+export type JobProof = { label: string; stopId?: string };
+
 export type Job = {
   id: string;
   title: string;
@@ -18,6 +32,9 @@ export type Job = {
   area: string;
   lat?: number;
   lng?: number;
+  isRoute?: boolean;
+  routeDistanceM?: number;
+  stops?: JobStop[];
   postedAt: string;
   duration: number;
   skills: string[];
@@ -26,6 +43,7 @@ export type Job = {
   solver?: { name: string; initials: string; rating: number };
   role?: "solver" | "requester" | "none";
   photos?: string[];
+  proofs?: JobProof[];
   proofPhotos?: string[];
   submittedAt?: string;
   completedAt?: string;

@@ -34,7 +34,12 @@ export function KerjakanClient() {
   const doneCount = job?.checklist.filter((item) => item.done).length ?? 0;
   const allDone = Boolean(job && job.checklist.length > 0 && doneCount === job.checklist.length);
   const photos = job?.proofPhotos ?? [];
-  const canSubmit = allDone && photos.length > 0;
+  const destination = job?.stops?.find((stop) => stop.kind === "destination");
+  const destinationProofs = destination
+    ? (job?.proofs ?? []).filter((proof) => proof.stopId === destination.id)
+    : [];
+  const destinationDone = !destination || destinationProofs.length > 0;
+  const canSubmit = allDone && photos.length > 0 && destinationDone;
   const progress = job?.checklist.length ? Math.round((doneCount / job.checklist.length) * 100) : 0;
   const steps = useMemo(() => (job ? stepsFor(job) : []), [job]);
 
@@ -71,12 +76,12 @@ export function KerjakanClient() {
   const workable = status === "funded" || status === "in_progress";
   const readOnly = !workable;
 
-  async function handleUpload(event: React.ChangeEvent<HTMLInputElement>) {
+  async function handleUpload(event: React.ChangeEvent<HTMLInputElement>, stopId?: string) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
     try {
-      await uploadProof(id, file);
+      await uploadProof(id, file, stopId);
       toast.success(`${file.name} berhasil diunggah.`);
     } catch (error) {
       toast.error(errorMessage(error));
@@ -85,7 +90,9 @@ export function KerjakanClient() {
 
   async function submit() {
     if (!canSubmit || busy) {
-      if (!canSubmit) toast.error("Centang semua checklist dan unggah minimal satu bukti.");
+      if (!allDone) toast.error("Centang semua checklist dulu.");
+      else if (!photos.length) toast.error("Unggah minimal satu bukti pekerjaan.");
+      else if (!destinationDone) toast.error("Unggah bukti foto saat tiba di titik tujuan.");
       return;
     }
     setBusy(true);
@@ -181,6 +188,58 @@ export function KerjakanClient() {
           </div>
         ))}
       </Card>
+
+      {destination ? (
+        <Card className="card--pad">
+          <div className="card-head">
+            <h2>Bukti tiba di tujuan</h2>
+            <Badge variant={destinationDone ? "success" : "warning"} icon="map-pin">
+              {destinationDone ? "Terkirim" : "Wajib"}
+            </Badge>
+          </div>
+          <p className="small muted">
+            Titik tujuan: <strong>{destination.label}</strong>
+            {destination.area ? ` · ${destination.area}` : ""}
+          </p>
+          {destination.address ? (
+            <p className="tiny muted mt-4">{destination.address}</p>
+          ) : (
+            <p className="tiny muted mt-4">Alamat lengkap dibuka setelah kesepakatan.</p>
+          )}
+          <label
+            className="camera-box mt-12"
+            style={{ width: "100%", cursor: readOnly ? "default" : "pointer" }}
+          >
+            <input
+              type="file"
+              accept="image/*"
+              hidden
+              disabled={readOnly}
+              onChange={(event) => handleUpload(event, destination.id)}
+            />
+            <span className="cam-ico">
+              <Icon name="camera" />
+            </span>
+            <span className="strong" style={{ color: "var(--text)", fontSize: 14.5 }}>
+              Foto saat tiba di tujuan
+            </span>
+            <span className="tiny">Wajib untuk tugas dengan rute dua lokasi.</span>
+          </label>
+          {destinationProofs.map((proof) => (
+            <div className="upload-file mt-12" key={proof.label}>
+              <span className="file-ico">
+                <Icon name="image" />
+              </span>
+              <div className="grow">
+                <div className="row--between">
+                  <span className="small strong">{proof.label}</span>
+                  <Badge variant="success">Terkirim</Badge>
+                </div>
+              </div>
+            </div>
+          ))}
+        </Card>
+      ) : null}
     </div>
   );
 
@@ -293,8 +352,8 @@ export function KerjakanClient() {
       <div className="notice notice--neutral mt-16">
         <Icon name="info" />
         <span>
-          Tombol kirim aktif setelah semua checklist dicentang dan minimal satu bukti berhasil
-          diunggah.
+          Tombol kirim aktif setelah semua checklist dicentang, minimal satu bukti berhasil
+          diunggah, dan bukti tiba di tujuan untuk tugas rute dua lokasi.
         </span>
       </div>
 

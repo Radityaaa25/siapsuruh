@@ -74,6 +74,17 @@ export const AiPreview = z.object({
 });
 export type AiPreview = z.infer<typeof AiPreview>;
 
+export const JobStop = z.object({
+  kind: z.enum(["pickup", "destination", "waypoint"]),
+  label: z.string().trim().min(2).max(120),
+  area: z.string().max(160).optional(),
+  address: z.string().trim().min(8).max(300),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  notes: z.string().max(300).optional(),
+});
+export type JobStop = z.infer<typeof JobStop>;
+
 export const PublishJob = z.object({
   title: z.string().min(4).max(80),
   description: z.string().min(12).max(2000),
@@ -87,9 +98,42 @@ export const PublishJob = z.object({
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
   paymentMethod: z.enum(["escrow", "cod"]).default("escrow"),
+  stops: z.array(JobStop).min(2).max(10).optional(),
   aiPreview: AiPreview.optional(),
 });
 export type PublishJob = z.infer<typeof PublishJob>;
+
+export const ROUTE_PER_KM_IDR = 2_000;
+
+export function distanceMeters(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number },
+): number {
+  const radius = 6_371_000;
+  const toRad = (value: number) => (value * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * radius * Math.asin(Math.sqrt(h)));
+}
+
+export function routeDistanceMeters(stops: { lat: number; lng: number }[]): number {
+  let total = 0;
+  for (let index = 1; index < stops.length; index += 1) {
+    const previous = stops[index - 1];
+    const current = stops[index];
+    if (!previous || !current) continue;
+    total += distanceMeters(previous, current);
+  }
+  return total;
+}
+
+export function routeSurchargeIdr(distanceM: number, perKm = ROUTE_PER_KM_IDR): number {
+  if (!Number.isFinite(distanceM) || distanceM <= 0) return 0;
+  return Math.ceil(distanceM / 1_000) * perKm;
+}
 
 export const OfferInput = z.object({
   jobId: z.string().min(1),

@@ -39,9 +39,33 @@ export type JobRow = {
   payment_method: "escrow" | "cod";
   commission_idr: Idr;
   status: string;
+  is_route: boolean;
+  route_distance_m: number | null;
   created_at: string;
   submitted_at: string | null;
   completed_at: string | null;
+};
+
+export type JobStopRow = {
+  id: string;
+  job_id: string;
+  seq: number;
+  kind: "pickup" | "destination" | "waypoint";
+  label: string;
+  area_label: string | null;
+  public_lat: number | null;
+  public_lng: number | null;
+  private_lat: number | null;
+  private_lng: number | null;
+  address_text: string | null;
+  notes: string | null;
+};
+
+export type ProofRow = {
+  job_id: string;
+  storage_path: string;
+  file_name: string | null;
+  stop_id: string | null;
 };
 
 export type NearbyJobRow = {

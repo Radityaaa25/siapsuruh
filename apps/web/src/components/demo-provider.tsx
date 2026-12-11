@@ -17,7 +17,7 @@ import {
   submitOffer as submitOfferRpc,
   submitReview as submitReviewRpc,
 } from "@siapsuruh/db/commands";
-import type { AiPreview, JobCategory, JobStatus } from "@siapsuruh/validators";
+import type { AiPreview, JobCategory, JobStatus, JobStop } from "@siapsuruh/validators";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   createContext,
@@ -34,7 +34,14 @@ import { findJob, getChat, seedState } from "@/lib/demo-data";
 import { rewardPoints } from "@/lib/job-meta";
 import { fetchJobById, loadRemoteState } from "@/lib/supabase/app-data";
 import { getBrowserSupabase } from "@/lib/supabase/browser";
-import type { ChatMessage, DemoState, Job, LedgerEntry, Notification } from "@/lib/types";
+import type {
+  ChatMessage,
+  DemoState,
+  Job,
+  JobStop as JobStopView,
+  LedgerEntry,
+  Notification,
+} from "@/lib/types";
 import { ACTIVE_LOCATION_KEY, LOCATION_CHANGED_EVENT } from "@/lib/use-user-location";
 
 const STORAGE_KEY = "jj_demo_v3";
@@ -80,6 +87,7 @@ type DemoContextValue = {
     text: string,
     location?: PublishLocation,
     paymentMethod?: PaymentMethod,
+    stops?: JobStop[],
   ) => Promise<Job>;
   claimJob: (id: string) => Promise<Job | undefined>;
   makeOffer: (jobId: string, amount: number, message: string) => Promise<void>;
@@ -87,7 +95,7 @@ type DemoContextValue = {
   sendMessage: (jobId: string, text: string) => Promise<void>;
   checkIn: (jobId: string, lat: number, lng: number, accuracy?: number) => Promise<void>;
   toggleChecklist: (jobId: string, itemId: string) => void;
-  uploadProof: (jobId: string, file: File) => Promise<void>;
+  uploadProof: (jobId: string, file: File, stopId?: string) => Promise<void>;
   submitProof: (jobId: string) => Promise<void>;
   confirmJob: (jobId: string) => Promise<void>;
   cancelJob: (jobId: string) => Promise<void>;
@@ -354,9 +362,21 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       text: string,
       location?: PublishLocation,
       paymentMethod: PaymentMethod = "escrow",
+      stops?: JobStop[],
     ) => {
       const price = Math.round((preview.priceMin + preview.priceMax) / 2_000) * 1_000;
       const points = rewardPoints(preview.estimatedMinutes);
+      const stopViews: JobStopView[] | undefined = stops?.map((stop, index) => ({
+        id: `stop-${index}`,
+        kind: stop.kind,
+        label: stop.label,
+        area: stop.area ?? location?.label ?? "",
+        address: stop.address,
+        notes: stop.notes,
+        lat: stop.lat,
+        lng: stop.lng,
+        mapsUrl: `https://www.google.com/maps/search/?api=1&query=${stop.lat},${stop.lng}`,
+      }));
       const base: Omit<Job, "id"> = {
         title: preview.title,
         description: text,
@@ -372,6 +392,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         area: location?.label ?? "Dago, Bandung",
         lat: location?.lat,
         lng: location?.lng,
+        isRoute: Boolean(stopViews?.length),
+        stops: stopViews,
         postedAt: "Baru saja",
         duration: preview.estimatedMinutes,
         skills: preview.skills,
@@ -395,6 +417,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             description: text,
             location,
             paymentMethod,
+            stops,
             photos: state.draft.photos,
           }),
         });
@@ -623,7 +646,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const uploadProof = useCallback(
-    async (jobId: string, file: File): Promise<void> => {
+    async (jobId: string, file: File, stopId?: string): Promise<void> => {
       if (remoteContext()) {
         const data = await fileToBase64(file);
         const response = await fetch("/api/jobs/proof", {
@@ -631,6 +654,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             jobId,
+            stopId,
             fileName: file.name,
             contentType: file.type,
             data,
@@ -644,7 +668,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setState((prev) => ({
         ...prev,
         mine: prev.mine.map((job) =>
-          job.id === jobId ? { ...job, proofPhotos: [...(job.proofPhotos ?? []), file.name] } : job,
+          job.id === jobId
+            ? {
+                ...job,
+                proofs: [...(job.proofs ?? []), { label: file.name, stopId }],
+                proofPhotos: [...(job.proofPhotos ?? []), file.name],
+              }
+            : job,
         ),
       }));
     },

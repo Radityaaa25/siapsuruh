@@ -1,7 +1,14 @@
 "use client";
 
 import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
-import type { AiPreview, CheckListItem } from "@siapsuruh/validators";
+import {
+  type AiPreview,
+  type CheckListItem,
+  type JobStop,
+  ROUTE_PER_KM_IDR,
+  routeDistanceMeters,
+  routeSurchargeIdr,
+} from "@siapsuruh/validators";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -11,7 +18,7 @@ import { LocationPicker } from "@/components/location-picker";
 import { formatRupiah } from "@/lib/demo-data";
 import { fallbackPosition } from "@/lib/geo";
 import { CATEGORY_ICONS, CATEGORY_LABELS, rewardPoints } from "@/lib/job-meta";
-import { useUserLocation } from "@/lib/use-user-location";
+import { type UserLocation, useUserLocation } from "@/lib/use-user-location";
 
 const MIN_PRICE = 5_000;
 const MAX_PRICE = 10_000_000;
@@ -25,7 +32,11 @@ export function PratinjauClient() {
   const [title, setTitle] = useState("");
   const [checklist, setChecklist] = useState<CheckListItem[]>([]);
   const [price, setPrice] = useState(50_000);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<"pickup" | "destination" | null>(null);
+  const [destination, setDestination] = useState<UserLocation | null>(null);
+  const [routeMode, setRouteMode] = useState(false);
+  const [pickupAddress, setPickupAddress] = useState("");
+  const [destinationAddress, setDestinationAddress] = useState("");
   const [publishing, setPublishing] = useState(false);
   const preview = state.draft.preview;
   const loading = state.draft.loading;
@@ -48,10 +59,33 @@ export function PratinjauClient() {
     );
   }, [preview]);
 
+  useEffect(() => {
+    if (location) {
+      setPickupAddress(
+        (current) => current || [location.label, location.sublabel].filter(Boolean).join(", "),
+      );
+    }
+  }, [location]);
+
+  useEffect(() => {
+    if (destination) {
+      setDestinationAddress(
+        (current) =>
+          current || [destination.label, destination.sublabel].filter(Boolean).join(", "),
+      );
+    }
+  }, [destination]);
+
   async function handleGps() {
+    const target = pickerTarget;
+    const previous = location;
     const result = await requestGps();
     if (result.ok) {
-      setPickerOpen(false);
+      if (target === "destination") {
+        setDestination(result.location);
+        if (previous) setLocation(previous);
+      }
+      setPickerTarget(null);
       toast.success(`Lokasi diatur ke ${result.location.label}.`);
     } else {
       toast.error(result.error);
@@ -76,8 +110,23 @@ export function PratinjauClient() {
     }
     if (preview.mode === "offline" && !location) {
       toast.error("Atur lokasi tugas dulu untuk tugas offline.");
-      setPickerOpen(true);
+      setPickerTarget("pickup");
       return;
+    }
+    if (preview.mode === "offline" && routeMode) {
+      if (!destination) {
+        toast.error("Atur titik tujuan untuk tugas rute dua lokasi.");
+        setPickerTarget("destination");
+        return;
+      }
+      if (pickupAddress.trim().length < 8) {
+        toast.error("Tulis alamat lengkap titik jemput.");
+        return;
+      }
+      if (destinationAddress.trim().length < 8) {
+        toast.error("Tulis alamat lengkap titik tujuan.");
+        return;
+      }
     }
     if (paymentMethod === "cod") {
       if (preview.mode !== "offline") {
@@ -97,12 +146,34 @@ export function PratinjauClient() {
       priceMin: price,
       priceMax: price,
     };
+    const stops: JobStop[] | undefined =
+      routeMode && location && destination
+        ? [
+            {
+              kind: "pickup",
+              label: location.label,
+              area: location.label,
+              address: pickupAddress.trim(),
+              lat: location.lat,
+              lng: location.lng,
+            },
+            {
+              kind: "destination",
+              label: destination.label,
+              area: destination.label,
+              address: destinationAddress.trim(),
+              lat: destination.lat,
+              lng: destination.lng,
+            },
+          ]
+        : undefined;
     try {
       const job = await publishJob(
         selected,
         state.draft.text,
         location ? { label: location.label, lat: location.lat, lng: location.lng } : undefined,
         paymentMethod,
+        stops,
       );
       toast.success("Tugas berhasil tayang.");
       router.push(`/tugas/${job.id}`);
@@ -223,11 +294,25 @@ export function PratinjauClient() {
   const validPrice = price >= MIN_PRICE && price <= MAX_PRICE && price % 1_000 === 0;
   const codValid =
     paymentMethod !== "cod" || (preview.mode === "offline" && price >= 10_000 && price <= 500_000);
+  const routeStops =
+    routeMode && location && destination
+      ? [
+          { lat: location.lat, lng: location.lng },
+          { lat: destination.lat, lng: destination.lng },
+        ]
+      : null;
+  const routeDistance = routeStops ? routeDistanceMeters(routeStops) : 0;
+  const routeSurcharge = routeSurchargeIdr(routeDistance);
+  const routeReady =
+    !routeMode ||
+    (Boolean(destination) &&
+      pickupAddress.trim().length >= 8 &&
+      destinationAddress.trim().length >= 8);
   const canPublish =
     checklist.filter((item) => item.label.trim().length >= 3).length >= 2 &&
     validPrice &&
     codValid &&
-    (preview.mode === "online" || Boolean(location));
+    (preview.mode === "online" || (Boolean(location) && routeReady));
 
   return (
     <>
@@ -456,46 +541,157 @@ export function PratinjauClient() {
           <Card className="card--pad">
             <div className="card-head">
               <h2>Tentukan lokasi</h2>
-              <Button type="button" variant="outline" size="sm" onClick={() => setPickerOpen(true)}>
-                <Icon name="map-pin" /> {location ? "Ubah" : "Atur"}
-              </Button>
+              <Badge variant="outline" icon="map-pin">
+                {routeMode ? "2 titik" : "1 titik"}
+              </Badge>
             </div>
-            {location ? (
-              <>
-                <div className="map" style={{ minHeight: 240 }}>
-                  <div className="map-pins">
-                    <button
-                      type="button"
-                      className="map-pin map-pin--primary"
-                      style={fallbackPosition(location)}
-                      onClick={() => setPickerOpen(true)}
-                    >
-                      <Icon name="map-pin" className="icon--sm" /> {location.label}
-                    </button>
-                  </div>
-                  <div className="map-legend">
-                    <Badge variant="outline" style={{ background: "#fff" }}>
-                      Klik pin untuk mengubah
-                    </Badge>
-                  </div>
-                </div>
-                <p className="tiny muted mt-8">
-                  {location.sublabel ?? "Lokasi tersimpan di perangkat ini."}
-                </p>
-              </>
-            ) : (
-              <div className="notice notice--neutral mt-12">
-                <Icon name="map-pin" />
-                <span>
-                  Belum ada lokasi. Atur lokasi supaya tugas offline muncul di Peta dan bisa
-                  ditemukan Solver terdekat.
-                </span>
+            {preview.mode === "online" ? (
+              <div className="notice notice--neutral mt-8">
+                <Icon name="bolt" />
+                <span>Tugas online tidak memerlukan lokasi fisik.</span>
               </div>
+            ) : (
+              <>
+                <label className="row gap-8 small mb-12" style={{ cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={routeMode}
+                    onChange={(event) => setRouteMode(event.target.checked)}
+                  />
+                  <span>
+                    <strong>Rute dua lokasi</strong> · jemput lalu antar ke tujuan
+                  </span>
+                </label>
+
+                <div className="row--between">
+                  <div className="strong">{routeMode ? "1. Titik jemput" : "Lokasi tugas"}</div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPickerTarget("pickup")}
+                  >
+                    <Icon name="map-pin" /> {location ? "Ubah" : "Atur"}
+                  </Button>
+                </div>
+                {location ? (
+                  <>
+                    <div className="map mt-8" style={{ minHeight: routeMode ? 150 : 220 }}>
+                      <div className="map-pins">
+                        <button
+                          type="button"
+                          className="map-pin map-pin--primary"
+                          style={fallbackPosition(location)}
+                          onClick={() => setPickerTarget("pickup")}
+                        >
+                          <Icon name="map-pin" className="icon--sm" /> {location.label}
+                        </button>
+                      </div>
+                    </div>
+                    <p className="tiny muted mt-8">
+                      {location.sublabel ?? "Lokasi tersimpan di perangkat ini."}
+                    </p>
+                  </>
+                ) : (
+                  <div className="notice notice--neutral mt-12">
+                    <Icon name="map-pin" />
+                    <span>
+                      Belum ada lokasi. Atur lokasi supaya tugas offline muncul di Peta dan bisa
+                      ditemukan Solver terdekat.
+                    </span>
+                  </div>
+                )}
+                <label className="label mt-12" htmlFor="pickupAddress">
+                  Alamat lengkap {routeMode ? "titik jemput" : "tugas"}
+                </label>
+                <input
+                  id="pickupAddress"
+                  className="input"
+                  value={pickupAddress}
+                  onChange={(event) => setPickupAddress(event.target.value)}
+                  placeholder="Nama jalan, nomor, RT/RW, kelurahan"
+                  maxLength={300}
+                  disabled={!location}
+                />
+
+                {routeMode ? (
+                  <>
+                    <div className="divider" style={{ margin: "14px 0" }} />
+                    <div className="row--between">
+                      <div className="strong">2. Titik tujuan</div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setPickerTarget("destination")}
+                      >
+                        <Icon name="map-pin" /> {destination ? "Ubah" : "Atur"}
+                      </Button>
+                    </div>
+                    {destination ? (
+                      <p className="tiny muted mt-8">
+                        {destination.label}
+                        {destination.sublabel ? ` · ${destination.sublabel}` : ""}
+                      </p>
+                    ) : (
+                      <div className="notice notice--neutral mt-12">
+                        <Icon name="map-pin" />
+                        <span>Belum ada titik tujuan.</span>
+                      </div>
+                    )}
+                    <label className="label mt-12" htmlFor="destinationAddress">
+                      Alamat lengkap titik tujuan
+                    </label>
+                    <input
+                      id="destinationAddress"
+                      className="input"
+                      value={destinationAddress}
+                      onChange={(event) => setDestinationAddress(event.target.value)}
+                      placeholder="Nama jalan, nomor, RT/RW, kelurahan"
+                      maxLength={300}
+                      disabled={!destination}
+                    />
+                    {routeDistance > 0 ? (
+                      <>
+                        <div className="notice notice--info mt-12">
+                          <Icon name="navigation" />
+                          <span>
+                            Jarak rute ± {(routeDistance / 1000).toFixed(1)} km. Saran tambahan
+                            transport {formatRupiah(routeSurcharge)} (
+                            {formatRupiah(ROUTE_PER_KM_IDR)}
+                            /km).
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-8"
+                          onClick={() =>
+                            setPrice((value) =>
+                              Math.min(
+                                MAX_PRICE,
+                                Math.round((value + routeSurcharge) / 1_000) * 1_000,
+                              ),
+                            )
+                          }
+                        >
+                          <Icon name="plus" /> Tambahkan saran ke harga
+                        </Button>
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+
+                <div className="notice notice--neutral mt-12">
+                  <Icon name="lock" />
+                  <span>
+                    Alamat persis hanya dibuka untuk Solver terpilih setelah kesepakatan. Feed tetap
+                    menampilkan area.
+                  </span>
+                </div>
+              </>
             )}
-            <div className="notice notice--neutral mt-12">
-              <Icon name="lock" />
-              <span>Alamat persis hanya dibuka untuk Solver terpilih setelah kesepakatan.</span>
-            </div>
           </Card>
         </div>
 
@@ -549,12 +745,18 @@ export function PratinjauClient() {
       </div>
 
       <LocationPicker
-        open={pickerOpen}
-        current={location}
-        onClose={() => setPickerOpen(false)}
+        open={pickerTarget !== null}
+        current={pickerTarget === "destination" ? destination : location}
+        onClose={() => setPickerTarget(null)}
         onSelect={(next) => {
-          setLocation(next);
-          setPickerOpen(false);
+          if (pickerTarget === "destination") {
+            setDestination(next);
+            setDestinationAddress([next.label, next.sublabel].filter(Boolean).join(", "));
+          } else {
+            setLocation(next);
+            setPickupAddress([next.label, next.sublabel].filter(Boolean).join(", "));
+          }
+          setPickerTarget(null);
         }}
         onUseGps={handleGps}
       />

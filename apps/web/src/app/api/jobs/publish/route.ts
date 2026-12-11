@@ -34,6 +34,7 @@ export async function POST(request: Request) {
     description?: string;
     location?: string | { label?: string; lat?: number; lng?: number };
     paymentMethod?: "escrow" | "cod";
+    stops?: unknown;
     photos?: string[];
   };
   if (!input.preview || !input.description) {
@@ -52,6 +53,7 @@ export async function POST(request: Request) {
     lat,
     lng,
     paymentMethod: input.paymentMethod ?? "escrow",
+    stops: input.stops,
   });
   if (!parsed.success) {
     return NextResponse.json(
@@ -60,6 +62,12 @@ export async function POST(request: Request) {
     );
   }
   const job = parsed.data;
+  if (job.stops && job.mode !== "offline") {
+    return NextResponse.json(
+      { error: "Rute dua lokasi hanya untuk tugas offline." },
+      { status: 422 },
+    );
+  }
 
   const prefilter = prefilterSafety(job.description);
   if (!prefilter.ok) {
@@ -122,6 +130,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: create.error.message }, { status: 400 });
   }
   const jobId = create.data as string;
+
+  if (job.stops?.length) {
+    const stops = await admin.rpc("internal_set_job_stops", {
+      p_job_id: jobId,
+      p_stops: job.stops.map((stop) => ({
+        kind: stop.kind,
+        label: stop.label,
+        area: stop.area ?? job.locationLabel ?? null,
+        address: stop.address,
+        lat: stop.lat,
+        lng: stop.lng,
+        notes: stop.notes ?? null,
+      })),
+    });
+    if (stops.error) {
+      return NextResponse.json({ error: stops.error.message }, { status: 400 });
+    }
+  }
 
   const safety = job.aiPreview?.safety;
   const injection = (safety?.categories ?? []).some((item) => /inject/i.test(item));

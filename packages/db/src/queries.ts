@@ -2,12 +2,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   AccountRow,
   JobRow,
+  JobStopRow,
   LedgerRow,
   MessageRow,
   NearbyJobRow,
   NotificationRow,
   OfferRow,
   ProfileRow,
+  ProofRow,
 } from "./types";
 
 function unwrap<T>(result: { data: T; error: { message: string } | null }): T {
@@ -16,7 +18,7 @@ function unwrap<T>(result: { data: T; error: { message: string } | null }): T {
 }
 
 const JOB_COLUMNS =
-  "id,requester_id,solver_id,title,raw_description,job_mode,category,area_label,price_idr,agreed_price_idr,reward_points_offer,ai_checklist,checklist_state,ai_meta,payment_method,commission_idr,status,created_at,submitted_at,completed_at";
+  "id,requester_id,solver_id,title,raw_description,job_mode,category,area_label,price_idr,agreed_price_idr,reward_points_offer,ai_checklist,checklist_state,ai_meta,payment_method,commission_idr,status,is_route,route_distance_m,created_at,submitted_at,completed_at";
 
 export async function getCurrentUserId(client: SupabaseClient): Promise<string | null> {
   const { data } = await client.auth.getUser();
@@ -175,19 +177,25 @@ export async function listMessages(client: SupabaseClient, jobIds: string[]) {
 }
 
 export async function listProofs(client: SupabaseClient, jobIds: string[]) {
-  if (jobIds.length === 0)
-    return [] as { job_id: string; storage_path: string; file_name: string | null }[];
+  if (jobIds.length === 0) return [] as ProofRow[];
   return (
     unwrap(
       await client
         .from("job_proofs")
-        .select("job_id,storage_path,file_name")
+        .select("job_id,storage_path,file_name,stop_id")
         .in("job_id", jobIds)
         .order("created_at", { ascending: true })
         .limit(200)
-        .returns<{ job_id: string; storage_path: string; file_name: string | null }[]>(),
+        .returns<ProofRow[]>(),
     ) ?? []
   );
+}
+
+export async function listJobStops(client: SupabaseClient, jobIds: string[]) {
+  if (jobIds.length === 0) return [] as JobStopRow[];
+  return unwrap(
+    await client.rpc("job_stops_for", { p_job_ids: [...new Set(jobIds)] }),
+  ) as JobStopRow[];
 }
 
 export type CreditSummary = {

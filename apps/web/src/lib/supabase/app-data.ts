@@ -3,6 +3,7 @@ import {
   getJob,
   getMyCredit,
   getProfile,
+  listJobStops,
   listJobsByIds,
   listLedger,
   listMessages,
@@ -17,12 +18,14 @@ import {
 import type {
   AccountRow,
   JobRow,
+  JobStopRow,
   LedgerRow,
   MessageRow,
   NearbyJobRow,
   NotificationRow,
   OfferRow,
   ProfileRow,
+  ProofRow,
 } from "@siapsuruh/db/types";
 import type { JobCategory, JobMode, JobStatus } from "@siapsuruh/validators";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -30,6 +33,8 @@ import type {
   ChatMessage,
   DemoState,
   Job,
+  JobProof,
+  JobStop,
   LedgerEntry,
   Notification,
   Offer,
@@ -149,6 +154,31 @@ function mapChecklist(row: JobRow | NearbyJobRow) {
   });
 }
 
+function mapsUrlFor(stop: JobStopRow): string {
+  const lat = stop.private_lat;
+  const lng = stop.private_lng;
+  if (stop.address_text && typeof lat === "number" && typeof lng === "number") {
+    return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    stop.area_label ?? stop.label,
+  )}`;
+}
+
+function mapStops(rows: JobStopRow[]): JobStop[] {
+  return rows.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    label: row.label,
+    area: row.area_label ?? "",
+    address: row.address_text ?? undefined,
+    notes: row.notes ?? undefined,
+    lat: row.private_lat ?? row.public_lat ?? undefined,
+    lng: row.private_lng ?? row.public_lng ?? undefined,
+    mapsUrl: mapsUrlFor(row),
+  }));
+}
+
 function mapJob(
   row: JobRow,
   opts: {
@@ -158,7 +188,8 @@ function mapJob(
     distanceM?: number;
     lat?: number;
     lng?: number;
-    proofPhotos?: string[];
+    proofs?: JobProof[];
+    stops?: JobStopRow[];
   },
 ): Job {
   const posterName = opts.requesterProfile?.full_name ?? "Requester";
@@ -212,7 +243,11 @@ function mapJob(
         }
       : undefined,
     role,
-    proofPhotos: opts.proofPhotos ?? [],
+    proofs: opts.proofs ?? [],
+    proofPhotos: (opts.proofs ?? []).map((proof) => proof.label),
+    stops: opts.stops?.length ? mapStops(opts.stops) : undefined,
+    isRoute: row.is_route ?? false,
+    routeDistanceM: row.route_distance_m ?? 0,
     submittedAt: row.submitted_at ? timeAgo(row.submitted_at) : undefined,
     completedAt: row.completed_at ? timeAgo(row.completed_at) : undefined,
   };
@@ -340,15 +375,25 @@ export async function loadRemoteState(
   // Include jobs the user bid on so negotiation chat loads for the bidder too.
   const chatJobIds = [...new Set([...jobIds, ...offers.map((row) => row.job_id)])];
   const allJobIds = [...new Set([...chatJobIds, ...baseFeedRows.map((row) => row.id)])];
-  const [messages, proofs] = await Promise.all([
+  const [messages, proofs, stops] = await Promise.all([
     listMessages(client, chatJobIds),
     listProofs(client, allJobIds),
+    listJobStops(client, allJobIds),
   ]);
-  const proofMap = new Map<string, string[]>();
+  const proofMap = new Map<string, JobProof[]>();
   for (const proof of proofs) {
     const list = proofMap.get(proof.job_id) ?? [];
-    list.push(proofLabel(proof.file_name, proof.storage_path));
+    list.push({
+      label: proofLabel(proof.file_name, proof.storage_path),
+      stopId: proof.stop_id ?? undefined,
+    });
     proofMap.set(proof.job_id, list);
+  }
+  const stopMap = new Map<string, JobStopRow[]>();
+  for (const stop of stops) {
+    const list = stopMap.get(stop.job_id) ?? [];
+    list.push(stop);
+    stopMap.set(stop.job_id, list);
   }
 
   const feedRows = baseFeedRows;
@@ -369,7 +414,8 @@ export async function loadRemoteState(
       distanceM: num(meta?.distance_m),
       lat: meta?.lat ?? undefined,
       lng: meta?.lng ?? undefined,
-      proofPhotos: proofMap.get(row.id),
+      proofs: proofMap.get(row.id),
+      stops: stopMap.get(row.id),
     });
   });
 
@@ -392,7 +438,8 @@ export async function loadRemoteState(
         lat: meta?.lat ?? undefined,
         lng: meta?.lng ?? undefined,
         distanceM: num(meta?.distance_m),
-        proofPhotos: proofMap.get(row.id),
+        proofs: proofMap.get(row.id),
+        stops: stopMap.get(row.id),
       });
     }),
     offers: offers.map(mapOffer),
@@ -409,17 +456,31 @@ export async function fetchJobById(
 ): Promise<Job | null> {
   const row = await getJob(client, jobId);
   if (!row) return null;
-  const [requesterProfile, solverProfile, proofs] = await Promise.all([
+  const [requesterProfile, solverProfile, proofs, stops] = await Promise.all([
     getProfile(client, row.requester_id),
     row.solver_id ? getProfile(client, row.solver_id) : Promise.resolve(null),
     listProofs(client, [jobId]),
+    listJobStops(client, [jobId]),
   ]);
   return mapJob(row, {
     userId,
     requesterProfile: requesterProfile ?? undefined,
     solverProfile: solverProfile ?? undefined,
-    proofPhotos: proofs.map((proof) => proofLabel(proof.file_name, proof.storage_path)),
+    proofs: proofs.map((proof) => ({
+      label: proofLabel(proof.file_name, proof.storage_path),
+      stopId: proof.stop_id ?? undefined,
+    })),
+    stops,
   });
 }
 
-export type { AccountRow, JobRow, LedgerRow, MessageRow, NotificationRow, OfferRow };
+export type {
+  AccountRow,
+  JobRow,
+  JobStopRow,
+  LedgerRow,
+  MessageRow,
+  NotificationRow,
+  OfferRow,
+  ProofRow,
+};
