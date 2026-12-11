@@ -3,7 +3,7 @@
 import { Avatar, Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
@@ -43,6 +43,13 @@ export function ProfilClient() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (editing) {
+      editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [editing]);
 
   const reviews = state.reviews?.length ? state.reviews : SAMPLE_REVIEWS;
   const skills = useMemo(() => {
@@ -334,42 +341,44 @@ export function ProfilClient() {
             </div>
           </Card>
 
-          {editing ? (
-            <Card className="card--pad">
-              <div className="card-head">
-                <h2>Edit profil</h2>
-              </div>
-              <label className="label" htmlFor="profileName">
-                Nama
-              </label>
-              <input
-                id="profileName"
-                className="input"
-                value={name}
-                maxLength={80}
-                onChange={(event) => setName(event.target.value)}
-              />
-              <label className="label mt-12" htmlFor="profileBio">
-                Bio
-              </label>
-              <textarea
-                id="profileBio"
-                className="input"
-                rows={3}
-                maxLength={280}
-                value={bio}
-                onChange={(event) => setBio(event.target.value)}
-              />
-              <div className="row gap-8 mt-12">
-                <Button onClick={saveProfile} disabled={saving}>
-                  <Icon name="check" /> {saving ? "Menyimpan…" : "Simpan"}
-                </Button>
-                <Button variant="ghost" onClick={() => setEditing(false)} disabled={saving}>
-                  Batal
-                </Button>
-              </div>
-            </Card>
-          ) : null}
+          <div ref={editorRef} id="edit-profil">
+            {editing ? (
+              <Card className="card--pad">
+                <div className="card-head">
+                  <h2>Edit profil</h2>
+                </div>
+                <label className="label" htmlFor="profileName">
+                  Nama
+                </label>
+                <input
+                  id="profileName"
+                  className="input"
+                  value={name}
+                  maxLength={80}
+                  onChange={(event) => setName(event.target.value)}
+                />
+                <label className="label mt-12" htmlFor="profileBio">
+                  Bio
+                </label>
+                <textarea
+                  id="profileBio"
+                  className="input"
+                  rows={3}
+                  maxLength={280}
+                  value={bio}
+                  onChange={(event) => setBio(event.target.value)}
+                />
+                <div className="row gap-8 mt-12">
+                  <Button onClick={saveProfile} disabled={saving}>
+                    <Icon name="check" /> {saving ? "Menyimpan…" : "Simpan"}
+                  </Button>
+                  <Button variant="ghost" onClick={() => setEditing(false)} disabled={saving}>
+                    Batal
+                  </Button>
+                </div>
+              </Card>
+            ) : null}
+          </div>
 
           <Card className="card--pad">
             <div className="card-head">
@@ -418,46 +427,6 @@ export function ProfilClient() {
         </div>
 
         <aside className="stack-lg sticky-col">
-          <Card
-            className="card--pad-lg"
-            style={{
-              background: "linear-gradient(135deg,#12395a,#2f5f87)",
-              border: 0,
-              color: "#fff",
-            }}
-          >
-            <div className="row gap-12">
-              <span
-                style={{
-                  width: 46,
-                  height: 46,
-                  borderRadius: 13,
-                  background: "rgba(255,255,255,.16)",
-                  display: "grid",
-                  placeItems: "center",
-                }}
-              >
-                <Icon name="install-mobile" />
-              </span>
-              <div className="grow">
-                <div className="strong" style={{ fontSize: 15 }}>
-                  Pasang aplikasi ke layar utama
-                </div>
-                <div style={{ fontSize: 12.5, opacity: 0.85 }}>
-                  Akses lebih cepat &amp; terima notifikasi.
-                </div>
-              </div>
-            </div>
-            <Button
-              block
-              className="mt-16"
-              style={{ background: "#fff", color: "var(--primary-ink)" }}
-              onClick={() => toast.info("Prompt pemasangan PWA dibuka (demo).")}
-            >
-              <Icon name="install-mobile" /> Pasang Siapsuruh
-            </Button>
-          </Card>
-
           <Card className="card--pad">
             <div className="card-head">
               <h2>Verifikasi &amp; kepercayaan</h2>
