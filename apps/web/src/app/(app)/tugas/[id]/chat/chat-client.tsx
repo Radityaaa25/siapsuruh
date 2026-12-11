@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
 
@@ -32,9 +32,10 @@ function stepsFor(job: Job): Step[] {
 export function ChatClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
-  const { state, getJob, getChatMessages, sendMessage } = useDemo();
+  const { state, getJob, getChatMessages, sendMessage, respondOffer } = useDemo();
   const job = getJob(id);
   const messages = getChatMessages(id);
+  const jobOffers = state.offers.filter((offer) => offer.jobId === id);
   const [text, setText] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -60,6 +61,7 @@ export function ChatClient() {
   const mine = state.mine.find((item) => item.id === id);
   const status = mine?.status ?? job.status;
   const isSolver = mine?.role === "solver";
+  const isRequester = job.role === "requester";
   const checkedIn = state.checkIn?.jobId === id;
   const canCheckIn = isSolver && job.mode === "offline" && !checkedIn && status !== "completed";
 
@@ -91,6 +93,15 @@ export function ChatClient() {
     setText("");
   }
 
+  async function handleOffer(offerId: string, accept: boolean) {
+    try {
+      await respondOffer(offerId, accept);
+      toast.success(accept ? "Tawaran diterima. Dana masuk escrow." : "Tawaran ditolak.");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
+
   const chatPanel = (
     <Card className="card--pad">
       <div className="notice notice--neutral mb-12" style={{ fontSize: 12.5 }}>
@@ -98,7 +109,36 @@ export function ChatClient() {
         <span>Demi keamanan, jangan bagikan nomor telepon atau tautan pembayaran di chat.</span>
       </div>
       <div className="chat-stream">
-        {messages.length === 0 ? (
+        {jobOffers.map((offer) => (
+          <div className="msg" key={offer.id}>
+            <Avatar size="sm" variant="gold">
+              <Icon name="scale" />
+            </Avatar>
+            <div>
+              <div className="msg-bubble">
+                Tawaran {formatRupiah(offer.amount)}
+                {offer.message ? ` — “${offer.message}”` : ""} ·{" "}
+                {offer.status === "pending"
+                  ? "menunggu jawaban"
+                  : offer.status === "accepted"
+                    ? "diterima"
+                    : "ditolak"}
+              </div>
+              <div className="msg-time">{offer.createdAt}</div>
+              {isRequester && offer.status === "pending" ? (
+                <div className="row gap-8 mt-8">
+                  <Button size="sm" onClick={() => handleOffer(offer.id, true)}>
+                    <Icon name="check" /> Terima
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => handleOffer(offer.id, false)}>
+                    <Icon name="x" /> Tolak
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ))}
+        {messages.length === 0 && jobOffers.length === 0 ? (
           <div className="empty" style={{ padding: "24px 8px" }}>
             <div className="empty-icon">
               <Icon name="message" />
@@ -263,7 +303,7 @@ export function ChatClient() {
         <Icon name="shield-check" />
         <span>
           <strong>Dana {formatRupiah(job.price)} terkunci di escrow.</strong> Upah cair setelah
-          pekerjaan dikonfirmasi Peminta.
+          pekerjaan dikonfirmasi Requester.
         </span>
       </div>
 
@@ -336,7 +376,7 @@ export function ChatClient() {
               </span>
             </div>
             <p className="tiny" style={{ lineHeight: 1.55 }}>
-              Alamat persis hanya terbuka untuk kamu dan Peminta. Jangan sebarkan ke pihak lain.
+              Alamat persis hanya terbuka untuk kamu dan Requester. Jangan sebarkan ke pihak lain.
             </p>
           </Card>
         </aside>

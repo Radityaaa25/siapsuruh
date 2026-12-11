@@ -1,5 +1,7 @@
 import {
   getAccount,
+  getJob,
+  getMyCredit,
   getProfile,
   listJobsByIds,
   listLedger,
@@ -10,6 +12,7 @@ import {
   listOffers,
   listOpenOnlineJobs,
   listProfiles,
+  listProofs,
 } from "@siapsuruh/db/queries";
 import type {
   AccountRow,
@@ -33,9 +36,6 @@ import type {
   Profile,
 } from "@/lib/types";
 
-const DEFAULT_LAT = -6.9;
-const DEFAULT_LNG = 107.6;
-
 const TX_TITLE: Record<string, string> = {
   topup: "Top up saldo",
   escrow_lock: "Dana ditahan",
@@ -58,6 +58,18 @@ const NOTIF_ICON: Record<string, string> = {
   offer_rejected: "x",
   dispute_opened: "gavel",
   dispute_resolved: "gavel",
+};
+
+const NOTIF_TITLE: Record<string, string> = {
+  job_claimed: "Tugasmu diambil solver",
+  job_funded: "Dana escrow terkunci",
+  job_completed: "Tugas selesai",
+  job_submitted: "Bukti pekerjaan dikirim",
+  offer_received: "Tawaran harga baru",
+  offer_accepted: "Tawaranmu diterima",
+  offer_rejected: "Tawaranmu ditolak",
+  dispute_opened: "Sengketa dibuka",
+  dispute_resolved: "Sengketa diselesaikan",
 };
 
 function num(value: number | string | null | undefined): number {
@@ -139,15 +151,27 @@ function mapChecklist(row: JobRow | NearbyJobRow) {
 
 function mapJob(
   row: JobRow,
-  opts: { userId: string; profile?: ProfileRow; distanceM?: number },
+  opts: {
+    userId: string;
+    profile?: ProfileRow;
+    distanceM?: number;
+    lat?: number;
+    lng?: number;
+    proofPhotos?: string[];
+  },
 ): Job {
-  const posterName = opts.profile?.full_name ?? "Peminta";
+  const posterName = opts.profile?.full_name ?? "Requester";
   const rating =
     opts.profile?.avg_rating === null || opts.profile?.avg_rating === undefined
       ? 0
       : num(opts.profile.avg_rating);
   const status = mapStatus(row.status);
-  const role = row.solver_id === opts.userId ? "solver" : "requester";
+  const role =
+    row.solver_id === opts.userId
+      ? "solver"
+      : row.requester_id === opts.userId
+        ? "requester"
+        : "none";
   return {
     id: row.id,
     title: row.title,
@@ -155,9 +179,13 @@ function mapJob(
     category: row.category as JobCategory,
     mode: row.job_mode as JobMode,
     status,
+    paymentMethod: row.payment_method ?? "escrow",
+    commission: num(row.commission_idr),
     price: num(row.agreed_price_idr ?? row.price_idr),
     points: row.reward_points_offer,
     distanceM: Math.round(opts.distanceM ?? 0),
+    lat: opts.lat,
+    lng: opts.lng,
     location: row.area_label ?? (row.job_mode === "online" ? "Online" : "Bandung"),
     area: row.area_label ?? "Bandung",
     postedAt: timeAgo(row.created_at),
@@ -171,25 +199,36 @@ function mapJob(
       verified: Boolean(opts.profile?.completed_jobs),
     },
     role,
+    proofPhotos: opts.proofPhotos ?? [],
     submittedAt: row.submitted_at ? timeAgo(row.submitted_at) : undefined,
     completedAt: row.completed_at ? timeAgo(row.completed_at) : undefined,
   };
 }
 
+function proofLabel(fileName: string | null, storagePath: string): string {
+  if (fileName?.trim()) return fileName;
+  return storagePath.split("/").pop() ?? "Bukti";
+}
+
 function mapNotification(row: NotificationRow): Notification {
   const payload = (row.payload ?? {}) as Record<string, unknown>;
-  const title = typeof payload.title === "string" ? payload.title : "Pembaruan tugas";
+  const title =
+    (typeof payload.title === "string" ? payload.title : NOTIF_TITLE[row.kind]) ??
+    "Pembaruan tugas";
   const jobId = typeof payload.job_id === "string" ? payload.job_id : undefined;
   const amount =
-    typeof payload.payout_idr === "number" || typeof payload.payout_idr === "string"
-      ? num(payload.payout_idr as number | string)
-      : typeof payload.escrow_idr === "number" || typeof payload.escrow_idr === "string"
-        ? num(payload.escrow_idr as number | string)
-        : 0;
+    typeof payload.amount_idr === "number" || typeof payload.amount_idr === "string"
+      ? num(payload.amount_idr as number | string)
+      : typeof payload.payout_idr === "number" || typeof payload.payout_idr === "string"
+        ? num(payload.payout_idr as number | string)
+        : typeof payload.escrow_idr === "number" || typeof payload.escrow_idr === "string"
+          ? num(payload.escrow_idr as number | string)
+          : 0;
   const body =
     amount > 0
       ? `${title} · ${new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(amount)}`
       : title;
+  const isOffer = row.kind.startsWith("offer");
   return {
     id: row.id,
     title,
@@ -202,7 +241,7 @@ function mapNotification(row: NotificationRow): Notification {
         ? "warning"
         : "info",
     read: row.read_at !== null,
-    href: jobId ? `/tugas/${jobId}` : undefined,
+    href: jobId ? `/tugas/${jobId}${isOffer ? "/chat" : ""}` : undefined,
   };
 }
 
@@ -255,20 +294,19 @@ export async function loadRemoteState(
   userId: string,
   center?: { lat: number; lng: number },
 ): Promise<Partial<DemoState>> {
-  const [profile, account, myJobs, onlineJobs] = await Promise.all([
+  const [profile, account, myJobs, onlineJobs, credit] = await Promise.all([
     getProfile(client, userId),
     getAccount(client, userId),
     listMyJobs(client, userId),
     listOpenOnlineJobs(client),
+    getMyCredit(client),
   ]);
 
   let nearby: NearbyJobRow[] = [];
   try {
-    nearby = await listNearbyOfflineJobs(
-      client,
-      center?.lat ?? DEFAULT_LAT,
-      center?.lng ?? DEFAULT_LNG,
-    );
+    if (center) {
+      nearby = await listNearbyOfflineJobs(client, center.lat, center.lng);
+    }
   } catch {
     nearby = [];
   }
@@ -276,7 +314,31 @@ export async function loadRemoteState(
   const nearIds = nearby.map((row) => row.id);
   const nearJobs = await listJobsByIds(client, nearIds);
   const nearMeta = new Map(nearby.map((row) => [row.id, row]));
-  const feedRows = [...nearJobs, ...onlineJobs];
+  // Jobs the user has bid on stay in the nearby feed even after negotiating,
+  // because nearby_jobs includes them via is_job_bidder().
+  const baseFeedRows = [...nearJobs, ...onlineJobs];
+
+  const jobIds = myJobs.map((row) => row.id);
+  const [notifications, ledger, offers] = await Promise.all([
+    listNotifications(client, userId),
+    listLedger(client, userId),
+    listOffers(client, userId, jobIds),
+  ]);
+  // Include jobs the user bid on so negotiation chat loads for the bidder too.
+  const chatJobIds = [...new Set([...jobIds, ...offers.map((row) => row.job_id)])];
+  const allJobIds = [...new Set([...chatJobIds, ...baseFeedRows.map((row) => row.id)])];
+  const [messages, proofs] = await Promise.all([
+    listMessages(client, chatJobIds),
+    listProofs(client, allJobIds),
+  ]);
+  const proofMap = new Map<string, string[]>();
+  for (const proof of proofs) {
+    const list = proofMap.get(proof.job_id) ?? [];
+    list.push(proofLabel(proof.file_name, proof.storage_path));
+    proofMap.set(proof.job_id, list);
+  }
+
+  const feedRows = baseFeedRows;
 
   const profileIds = [...feedRows, ...myJobs].flatMap((row) => [row.requester_id, row.solver_id]);
   const profiles = await listProfiles(
@@ -285,39 +347,62 @@ export async function loadRemoteState(
   );
   const profileMap = new Map(profiles.map((row) => [row.id, row]));
 
-  const jobIds = myJobs.map((row) => row.id);
-  const [notifications, ledger, offers, messages] = await Promise.all([
-    listNotifications(client, userId),
-    listLedger(client, userId),
-    listOffers(client, userId, jobIds),
-    listMessages(client, jobIds),
-  ]);
-
-  const feed = feedRows.map((row) =>
-    mapJob(row, {
+  const feed = feedRows.map((row) => {
+    const meta = nearMeta.get(row.id);
+    return mapJob(row, {
       userId,
       profile: profileMap.get(row.requester_id),
-      distanceM: num(nearMeta.get(row.id)?.distance_m),
-    }),
-  );
+      distanceM: num(meta?.distance_m),
+      lat: meta?.lat ?? undefined,
+      lng: meta?.lng ?? undefined,
+      proofPhotos: proofMap.get(row.id),
+    });
+  });
 
   return {
     profile: mapProfile(profile, userId),
     balance: account ? num(account.wallet_balance_idr) : 0,
     escrow: account ? num(account.escrow_balance_idr) : 0,
     points: account?.reward_points ?? 0,
+    creditLimit: num(credit?.credit_limit_idr),
+    creditRemaining: num(credit?.credit_remaining_idr),
+    creditDebt: num(credit?.credit_debt_idr),
+    codDebt: num(credit?.cod_debt_idr),
     feed,
-    mine: myJobs.map((row) =>
-      mapJob(row, {
+    mine: myJobs.map((row) => {
+      const meta = nearMeta.get(row.id);
+      return mapJob(row, {
         userId,
         profile: profileMap.get(row.solver_id ?? row.requester_id),
-      }),
-    ),
+        lat: meta?.lat ?? undefined,
+        lng: meta?.lng ?? undefined,
+        distanceM: num(meta?.distance_m),
+        proofPhotos: proofMap.get(row.id),
+      });
+    }),
     offers: offers.map(mapOffer),
     chats: mapMessages(messages, userId),
     notifications: notifications.map(mapNotification),
     ledger: ledger.map(mapLedger),
   };
+}
+
+export async function fetchJobById(
+  client: SupabaseClient,
+  userId: string,
+  jobId: string,
+): Promise<Job | null> {
+  const row = await getJob(client, jobId);
+  if (!row) return null;
+  const [profile, proofs] = await Promise.all([
+    getProfile(client, row.requester_id),
+    listProofs(client, [jobId]),
+  ]);
+  return mapJob(row, {
+    userId,
+    profile: profile ?? undefined,
+    proofPhotos: proofs.map((proof) => proofLabel(proof.file_name, proof.storage_path)),
+  });
 }
 
 export type { AccountRow, JobRow, LedgerRow, MessageRow, NotificationRow, OfferRow };

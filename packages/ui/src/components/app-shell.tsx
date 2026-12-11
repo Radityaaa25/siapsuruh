@@ -19,6 +19,7 @@ const MAIN: NavItem[] = [
   { href: "/beranda", label: "Beranda", icon: "home" },
   { href: "/peta", label: "Peta", icon: "map" },
   { href: "/tugasku", label: "Tugasku", icon: "clipboard" },
+  { href: "/chat", label: "Chat", icon: "message" },
   { href: "/dompet", label: "Dompet", icon: "wallet" },
   { href: "/profil", label: "Profil", icon: "user" },
 ];

@@ -20,6 +20,7 @@ create table auth.users (
   email text,
   raw_user_meta_data jsonb not null default '{}'::jsonb,
   raw_app_meta_data jsonb not null default '{}'::jsonb,
+  email_confirmed_at timestamptz default now(),
   created_at timestamptz not null default now()
 );
 create or replace function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('jj.uid', true), '')::uuid $$;
@@ -76,7 +77,7 @@ async function createUser(email, name) {
   );
   return r.id;
 }
-async function createJob(requester, title, price) {
+async function createJob(requester, title, price, payment = "escrow") {
   const created = await one("select public.internal_create_job($1, $2::jsonb, $3::jsonb) as id", [
     requester,
     JSON.stringify({
@@ -91,6 +92,7 @@ async function createJob(requester, title, price) {
       area_label: "Dago",
       checklist: [{ label: "Kerjakan", done: false }],
       ai_meta: { source: "fallback" },
+      payment_method: payment,
     }),
     JSON.stringify({ input_hash: "h1", model: "fallback", decision: "ok" }),
   ]);
@@ -158,6 +160,17 @@ async function main() {
     [String(a.wallet_balance_idr), String(a.escrow_balance_idr)],
     ["50000", "50000"],
   );
+  // --- funded-state proof upload (before check-in) is allowed for the solver
+  await setActor(solver);
+  await q("reset role");
+  await q("set role authenticated");
+  const fundedProof = await one(
+    "insert into public.job_proofs (job_id, uploader_id, kind, storage_path) values ($1, $2, 'photo', $3) returning id",
+    [job1, solver, `${job1}/early.jpg`],
+  );
+  await q("reset role");
+  assert("solver can upload proof while funded", typeof fundedProof.id === "string", true);
+
   assert(
     "start job",
     await one("select public.start_job($1, $2, $3, $4) as s", [job1, -6.9, 107.6, 10]).then(
@@ -317,6 +330,65 @@ async function main() {
   );
   assert("wallet after withdraw", String(afterWd.wallet_balance_idr), "68000");
 
+  // --- COD: commission becomes debt when wallet empty, then auto-settles
+  await q(
+    "update public.app_settings set value = '0'::jsonb where key = 'cod_min_account_age_days'",
+  );
+  await q(
+    "update public.user_accounts set wallet_balance_idr = 0, escrow_balance_idr = 0, cod_debt_idr = 0 where user_id = $1",
+    [solver],
+  );
+  const codJob = await createJob(requester, "Beli galon", 20000, "cod");
+  await setActor(solver);
+  const codClaim = await one("select * from public.claim_job($1)", [codJob]);
+  assert("cod claim status", codClaim.status, "in_progress");
+  await addProof(codJob, solver);
+  assert(
+    "cod submit",
+    await one("select public.submit_job($1, null) as s", [codJob]).then((r) => r.s),
+    "submitted",
+  );
+  await setActor(requester);
+  assert(
+    "cod confirm",
+    await one("select public.confirm_job($1) as s", [codJob]).then((r) => r.s),
+    "completed",
+  );
+  const codAcct = await one(
+    "select wallet_balance_idr, cod_debt_idr, reward_points from public.user_accounts where user_id = $1",
+    [solver],
+  );
+  assert(
+    "cod debt",
+    [String(codAcct.wallet_balance_idr), String(codAcct.cod_debt_idr), codAcct.reward_points],
+    ["0", "2000", 510],
+  );
+  const codJobRow = await one(
+    "select status, commission_idr from public.micro_jobs where id = $1",
+    [codJob],
+  );
+  assert(
+    "cod job row",
+    [codJobRow.status, String(codJobRow.commission_idr)],
+    ["completed", "2000"],
+  );
+  await q("update public.user_accounts set reward_points = 1000 where user_id = $1", [solver]);
+  await setActor(solver);
+  assert(
+    "cod redeem settles debt",
+    String(await one("select public.redeem_points($1) as v", [500]).then((r) => r.v)),
+    "3000",
+  );
+  const codSettled = await one(
+    "select wallet_balance_idr, cod_debt_idr from public.user_accounts where user_id = $1",
+    [solver],
+  );
+  assert(
+    "cod settled",
+    [String(codSettled.wallet_balance_idr), String(codSettled.cod_debt_idr)],
+    ["3000", "0"],
+  );
+
   // --- offer flow: counter offer accepted
   await q("update public.user_accounts set wallet_balance_idr = 100000 where user_id = $1", [
     requester,
@@ -357,11 +429,12 @@ async function main() {
   const job5 = await createJob(requester, "Bantu pindah kursi", 20000);
   await setActor(solver);
   const feed = await q("select * from public.nearby_jobs(-6.9, 107.6, 2000)");
-  assert("nearby feed count", feed.rows.length, 1);
+  const feedIds = feed.rows.map((row) => row.id);
+  assert("nearby feed keeps bid job", feedIds.includes(job4), true);
   assert(
     "nearby feed job",
-    [feed.rows[0].id, feed.rows[0].job_mode, String(feed.rows[0].price_idr)],
-    [job5, "offline", "20000"],
+    [feedIds.includes(job5), feed.rows.find((row) => row.id === job5)?.job_mode],
+    [true, "offline"],
   );
 
   // --- RLS smoke tests as authenticated/anon roles
@@ -385,13 +458,38 @@ async function main() {
     await countAs(outsider, "aal1", "job_locations_private"),
     0,
   );
+
+  const negJob = await createJob(requester, "Cuci motor", 30000);
+  await setActor(solver);
+  await one("select public.submit_offer($1, $2, $3) as id", [negJob, 30000, "oke"]);
+  assert(
+    "bidder reads negotiating job",
+    await countAs(solver, "aal1", "micro_jobs", `where id = '${negJob}'`),
+    1,
+  );
+  assert(
+    "outsider blocked from negotiating job",
+    await countAs(outsider, "aal1", "micro_jobs", `where id = '${negJob}'`),
+    0,
+  );
+  const bidMsg = await asRole(
+    solver,
+    "aal1",
+    "insert into public.job_messages (job_id, sender_id, body) values ($1, $2, $3) returning id",
+    [negJob, solver, "siapp"],
+  );
+  assert("bidder can chat while negotiating", typeof bidMsg.id === "string", true);
+  await q("delete from public.job_offers where job_id = $1", [negJob]);
+  await q("delete from public.ai_audit_log where job_id = $1", [negJob]);
+  await q("delete from public.micro_jobs where id = $1", [negJob]);
+
   assert("outsider sees only open jobs", await countAs(outsider, "aal1", "micro_jobs"), 1);
   assert(
     "outsider cannot read non-open jobs",
     await countAs(outsider, "aal1", "micro_jobs", "where status <> 'open'"),
     0,
   );
-  assert("requester sees all own jobs", await countAs(requester, "aal1", "micro_jobs"), 5);
+  assert("requester sees all own jobs", await countAs(requester, "aal1", "micro_jobs"), 6);
   assert(
     "requester sees own ledger only",
     await asRole(
@@ -402,13 +500,13 @@ async function main() {
     ).then((r) => r.n),
     0,
   );
-  assert("solver sees own jobs plus open feed", await countAs(solver, "aal1", "micro_jobs"), 5);
+  assert("solver sees own jobs plus open feed", await countAs(solver, "aal1", "micro_jobs"), 6);
   assert(
     "admin aal1 is not admin",
     await countAs(admin, "aal1", "micro_jobs", "where status <> 'open'"),
     0,
   );
-  assert("admin aal2 sees all jobs", await countAs(admin, "aal2", "micro_jobs"), 5);
+  assert("admin aal2 sees all jobs", await countAs(admin, "aal2", "micro_jobs"), 6);
   assert("admin aal2 sees all accounts", await countAs(admin, "aal2", "user_accounts"), 5);
   assert("profiles readable by all signed in", await countAs(outsider, "aal1", "user_profiles"), 5);
 
@@ -424,6 +522,55 @@ async function main() {
     anonDenied = error.message.includes("permission denied");
   }
   assert("anon denied job select", anonDenied, true);
+  await q("reset role");
+
+  // --- per-account credit line (fund/claim without top-up)
+  const creditUser = await createUser("credit@example.com", "Kredit Bintang");
+  await q(
+    "update public.user_accounts set wallet_balance_idr = 0, escrow_balance_idr = 0, credit_debt_idr = 0, cod_debt_idr = 0 where user_id = $1",
+    [creditUser],
+  );
+  await setActor(creditUser);
+  const credit = await one("select * from public.my_credit()");
+  assert("credit limit default", String(credit.credit_limit_idr), "100000");
+  const cjob = await createJob(creditUser, "Beli bahan kue", 40000);
+  await setActor(solver);
+  const cclaim = await one("select * from public.claim_job($1)", [cjob]);
+  assert("credit claim funded", cclaim.status, "funded");
+  const cacc = await one(
+    "select wallet_balance_idr, escrow_balance_idr, credit_debt_idr from public.user_accounts where user_id = $1",
+    [creditUser],
+  );
+  assert(
+    "credit financed escrow",
+    [
+      String(cacc.wallet_balance_idr),
+      String(cacc.escrow_balance_idr),
+      String(cacc.credit_debt_idr),
+    ],
+    ["0", "40000", "40000"],
+  );
+  await setActor(creditUser);
+  const ccredit = await one("select * from public.my_credit()");
+  assert("credit remaining drops", String(ccredit.credit_remaining_idr), "60000");
+  assert(
+    "cancel credit job",
+    await one("select public.cancel_job($1, $2) as s", [cjob, "batal"]).then((r) => r.s),
+    "cancelled",
+  );
+  const crepaid = await one(
+    "select wallet_balance_idr, escrow_balance_idr, credit_debt_idr from public.user_accounts where user_id = $1",
+    [creditUser],
+  );
+  assert(
+    "refund repays credit debt",
+    [
+      String(crepaid.wallet_balance_idr),
+      String(crepaid.escrow_balance_idr),
+      String(crepaid.credit_debt_idr),
+    ],
+    ["0", "0", "0"],
+  );
   await q("reset role");
 
   console.log("\nALL RUNTIME CHECKS PASSED");

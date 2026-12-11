@@ -9,6 +9,8 @@ export type Job = {
   category: JobCategory;
   mode: JobMode;
   status: JobStatus;
+  paymentMethod?: "escrow" | "cod";
+  commission?: number;
   price: number;
   points: number;
   distanceM: number;
@@ -21,7 +23,7 @@ export type Job = {
   skills: string[];
   checklist: ChecklistItem[];
   poster: { name: string; initials: string; rating: number; verified?: boolean };
-  role?: "solver" | "requester";
+  role?: "solver" | "requester" | "none";
   photos?: string[];
   proofPhotos?: string[];
   submittedAt?: string;
@@ -87,6 +89,7 @@ export type DraftPreview = {
   preview: AiPreview | null;
   loading: boolean;
   category?: JobCategory;
+  paymentMethod?: "escrow" | "cod";
   photos?: string[];
   error?: string;
 };
@@ -95,6 +98,10 @@ export type DemoState = {
   balance: number;
   escrow: number;
   points: number;
+  creditLimit: number;
+  creditRemaining: number;
+  creditDebt: number;
+  codDebt: number;
   feed: Job[];
   mine: Job[];
   offers: Offer[];

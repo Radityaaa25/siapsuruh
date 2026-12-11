@@ -79,6 +79,16 @@ export function PratinjauClient() {
       setPickerOpen(true);
       return;
     }
+    if (paymentMethod === "cod") {
+      if (preview.mode !== "offline") {
+        toast.error("COD hanya untuk tugas offline.");
+        return;
+      }
+      if (price < 10_000 || price > 500_000) {
+        toast.error("COD hanya Rp10.000–Rp500.000.");
+        return;
+      }
+    }
     setPublishing(true);
     const selected: AiPreview = {
       ...preview,
@@ -92,6 +102,7 @@ export function PratinjauClient() {
         selected,
         state.draft.text,
         location ? { label: location.label, lat: location.lat, lng: location.lng } : undefined,
+        paymentMethod,
       );
       toast.success("Tugas berhasil tayang.");
       router.push(`/tugas/${job.id}`);
@@ -208,10 +219,14 @@ export function PratinjauClient() {
   }
 
   const points = rewardPoints(preview.estimatedMinutes);
+  const paymentMethod = state.draft.paymentMethod ?? "escrow";
   const validPrice = price >= MIN_PRICE && price <= MAX_PRICE && price % 1_000 === 0;
+  const codValid =
+    paymentMethod !== "cod" || (preview.mode === "offline" && price >= 10_000 && price <= 500_000);
   const canPublish =
     checklist.filter((item) => item.label.trim().length >= 3).length >= 2 &&
     validPrice &&
+    codValid &&
     (preview.mode === "online" || Boolean(location));
 
   return (
@@ -283,6 +298,9 @@ export function PratinjauClient() {
             <div className="row gap-6 wrap mt-12">
               <Badge variant="outline" icon={CATEGORY_ICONS[preview.category] ?? "clipboard"}>
                 {CATEGORY_LABELS[preview.category] ?? preview.category}
+              </Badge>
+              <Badge variant={paymentMethod === "cod" ? "warning" : "success"} icon="wallet">
+                {paymentMethod === "cod" ? "COD 10%" : "Escrow"}
               </Badge>
               <Badge variant="warning" icon="map-pin">
                 {preview.mode === "offline" ? "Offline" : "Online"}
@@ -377,10 +395,10 @@ export function PratinjauClient() {
             </div>
             <p className="small muted">
               Kamu yang menentukan harga. AI hanya menganalisis tingkat kesulitan untuk menghitung
-              poin Pengerja.
+              poin Solver.
             </p>
             <p className="tiny muted mt-4">
-              Masukkan total imbalan untuk Pengerja, termasuk biaya barang/transport kalau ada.
+              Masukkan total imbalan untuk Solver, termasuk biaya barang/transport kalau ada.
             </p>
             <div className="row gap-12 mt-12">
               <Button
@@ -429,7 +447,7 @@ export function PratinjauClient() {
               <Icon name={validPrice ? "check-circle" : "info"} />
               <span>
                 {validPrice
-                  ? `Imbalan ${formatRupiah(price)} akan diterima Pengerja setelah tugas selesai.`
+                  ? `Imbalan ${formatRupiah(price)} akan diterima Solver setelah tugas selesai.`
                   : "Harga minimal Rp5.000 dan kelipatan Rp1.000."}
               </span>
             </div>
@@ -470,13 +488,13 @@ export function PratinjauClient() {
                 <Icon name="map-pin" />
                 <span>
                   Belum ada lokasi. Atur lokasi supaya tugas offline muncul di Peta dan bisa
-                  ditemukan Pengerja terdekat.
+                  ditemukan Solver terdekat.
                 </span>
               </div>
             )}
             <div className="notice notice--neutral mt-12">
               <Icon name="lock" />
-              <span>Alamat persis hanya dibuka untuk Pengerja terpilih setelah kesepakatan.</span>
+              <span>Alamat persis hanya dibuka untuk Solver terpilih setelah kesepakatan.</span>
             </div>
           </Card>
         </div>
@@ -492,7 +510,7 @@ export function PratinjauClient() {
             </div>
             <div className="divider" style={{ margin: "10px 0" }} />
             <div className="row--between small">
-              <span className="muted">Poin Pengerja</span>
+              <span className="muted">Poin Solver</span>
               <strong style={{ color: "var(--tier-gold)" }}>+{points} poin</strong>
             </div>
             <div className="divider" style={{ margin: "10px 0" }} />
@@ -502,7 +520,7 @@ export function PratinjauClient() {
             </div>
             <div className="notice notice--success mt-12" style={{ fontSize: 12.5 }}>
               <Icon name="shield-check" />
-              <span>Dana baru dikunci setelah tugas diambil Pengerja.</span>
+              <span>Dana baru dikunci setelah tugas diambil Solver.</span>
             </div>
           </Card>
 

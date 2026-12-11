@@ -34,7 +34,7 @@ function statusLabel(job: Job) {
 
 export function TugaskuClient() {
   const { state, cancelJob } = useDemo();
-  const [role, setRole] = useState<"peminta" | "pengerja">("peminta");
+  const [role, setRole] = useState<"requester" | "solver">("requester");
   const [status, setStatus] = useState("aktif");
   const [cancelTarget, setCancelTarget] = useState<Job | null>(null);
 
@@ -43,7 +43,7 @@ export function TugaskuClient() {
     [state.mine],
   );
   const solver = useMemo(() => state.mine.filter((job) => job.role === "solver"), [state.mine]);
-  const pool = role === "peminta" ? requester : solver;
+  const pool = role === "requester" ? requester : solver;
   const active = pool.filter((job) => !["completed", "cancelled"].includes(job.status));
   const completed = pool.filter((job) => job.status === "completed");
   const cancelled = pool.filter((job) => job.status === "cancelled");
@@ -81,26 +81,26 @@ export function TugaskuClient() {
         <button
           type="button"
           role="tab"
-          aria-selected={role === "peminta"}
-          className={role === "peminta" ? "is-active" : ""}
+          aria-selected={role === "requester"}
+          className={role === "requester" ? "is-active" : ""}
           onClick={() => {
-            setRole("peminta");
+            setRole("requester");
             setStatus("aktif");
           }}
         >
-          <Icon name="user" /> Sebagai Peminta
+          <Icon name="user" /> Sebagai Requester
         </button>
         <button
           type="button"
           role="tab"
-          aria-selected={role === "pengerja"}
-          className={role === "pengerja" ? "is-active" : ""}
+          aria-selected={role === "solver"}
+          className={role === "solver" ? "is-active" : ""}
           onClick={() => {
-            setRole("pengerja");
+            setRole("solver");
             setStatus("aktif");
           }}
         >
-          <Icon name="package" /> Sebagai Pengerja
+          <Icon name="package" /> Sebagai Solver
         </button>
       </div>
 
@@ -123,7 +123,7 @@ export function TugaskuClient() {
         >
           Selesai <span className="count">{completed.length}</span>
         </button>
-        {role === "peminta" ? (
+        {role === "requester" ? (
           <button
             type="button"
             role="tab"
@@ -153,19 +153,19 @@ export function TugaskuClient() {
           <p>
             {status === "batal"
               ? "Pembatalan sebelum check-in mengembalikan dana penuh ke saldo."
-              : role === "peminta"
-                ? "Posting kebutuhanmu dan temukan Pengerja terdekat."
+              : role === "requester"
+                ? "Posting kebutuhanmu dan temukan Solver terdekat."
                 : "Ambil tugas di beranda untuk mulai mengerjakan."}
           </p>
           <Button asChild className="mt-12">
-            <Link href={role === "peminta" ? "/tugas/baru" : "/beranda"}>
-              <Icon name={role === "peminta" ? "plus" : "search"} />
-              {role === "peminta" ? "Posting tugas" : "Cari tugas"}
+            <Link href={role === "requester" ? "/tugas/baru" : "/beranda"}>
+              <Icon name={role === "requester" ? "plus" : "search"} />
+              {role === "requester" ? "Posting tugas" : "Cari tugas"}
             </Link>
           </Button>
         </Card>
       ) : (
-        <div className={role === "peminta" && status === "aktif" ? "grid-2" : "stack"}>
+        <div className={role === "requester" && status === "aktif" ? "grid-2" : "stack"}>
           <div className="stack">
             {shown.map((job) => {
               const badge = statusLabel(job);
@@ -239,10 +239,10 @@ export function TugaskuClient() {
                       <div className="job-title">{job.title}</div>
                       <div className="job-sub">
                         {job.role === "requester"
-                          ? `Pengerja: ${job.status === "open" ? "belum ada" : "Rani Putri"} • ${
+                          ? `Solver: ${job.status === "open" ? "belum ada" : "Rani Putri"} • ${
                               job.status === "in_progress" ? "sudah check-in" : "Dago"
                             }`
-                          : `Peminta: ${job.poster.name} • ± ${job.distanceM} m`}
+                          : `Requester: ${job.poster.name} • ± ${job.distanceM} m`}
                       </div>
                     </div>
                   </div>
@@ -297,7 +297,7 @@ export function TugaskuClient() {
             })}
           </div>
 
-          {role === "peminta" && status === "aktif" ? (
+          {role === "requester" && status === "aktif" ? (
             <aside className="stack sticky-col">
               <Card className="card--pad">
                 <div className="card-head">
@@ -381,7 +381,7 @@ export function TugaskuClient() {
                   <Icon name="warning" />
                 </Badge>
                 <span className="small">
-                  <strong>Sudah check-in:</strong> kompensasi 20% (maks Rp15.000) untuk Pengerja.
+                  <strong>Sudah check-in:</strong> kompensasi 20% (maks Rp15.000) untuk Solver.
                 </span>
               </div>
             </div>

@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  addJobProof,
   cancelJob as cancelJobRpc,
   claimJob as claimJobRpc,
   confirmJob as confirmJobRpc,
@@ -10,6 +9,7 @@ import {
   markNotificationRead,
   openDispute as openDisputeRpc,
   redeemPoints,
+  respondOffer as respondOfferRpc,
   sendJobMessage,
   startJob as startJobRpc,
   submitJob as submitJobRpc,
@@ -31,7 +31,7 @@ import {
 import { toast } from "sonner";
 import { findJob, getChat, seedState } from "@/lib/demo-data";
 import { rewardPoints } from "@/lib/job-meta";
-import { loadRemoteState } from "@/lib/supabase/app-data";
+import { fetchJobById, loadRemoteState } from "@/lib/supabase/app-data";
 import { getBrowserSupabase } from "@/lib/supabase/browser";
 import type { ChatMessage, DemoState, Job, LedgerEntry, Notification } from "@/lib/types";
 import { ACTIVE_LOCATION_KEY, LOCATION_CHANGED_EVENT } from "@/lib/use-user-location";
@@ -62,22 +62,31 @@ function activeCenter() {
 }
 
 type PublishLocation = { label: string; lat: number; lng: number };
+type PaymentMethod = "escrow" | "cod";
 
 type DemoContextValue = {
   state: DemoState;
   hydrated: boolean;
   unread: number;
+  refresh: () => void;
   analyze: (text: string, category?: JobCategory) => Promise<AiPreview | null>;
   setDraftText: (text: string) => void;
   setDraftPhotos: (photos: string[]) => void;
+  setDraftPayment: (method: PaymentMethod) => void;
   clearDraft: () => void;
-  publishJob: (preview: AiPreview, text: string, location?: PublishLocation) => Promise<Job>;
-  claimJob: (id: string) => Job | undefined;
+  publishJob: (
+    preview: AiPreview,
+    text: string,
+    location?: PublishLocation,
+    paymentMethod?: PaymentMethod,
+  ) => Promise<Job>;
+  claimJob: (id: string) => Promise<Job | undefined>;
   makeOffer: (jobId: string, amount: number, message: string) => void;
+  respondOffer: (offerId: string, accept: boolean) => Promise<void>;
   sendMessage: (jobId: string, text: string) => void;
   checkIn: (jobId: string, accuracy?: number) => void;
   toggleChecklist: (jobId: string, itemId: string) => void;
-  uploadProof: (jobId: string, fileName: string) => void;
+  uploadProof: (jobId: string, file: File) => Promise<void>;
   submitProof: (jobId: string) => void;
   confirmJob: (jobId: string) => void;
   cancelJob: (jobId: string) => void;
@@ -89,6 +98,7 @@ type DemoContextValue = {
   markAllRead: () => void;
   resetDemo: () => void;
   getJob: (id: string) => Job | undefined;
+  loadJob: (id: string) => Promise<Job | null>;
   getChatMessages: (id: string) => ChatMessage[];
 };
 
@@ -115,8 +125,39 @@ function mergeRemote(base: DemoState, remote: Partial<DemoState>): DemoState {
   };
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Permintaan ke server gagal.";
+const RPC_ERROR_TEXT: [string, string][] = [
+  [
+    "COD_NOT_ELIGIBLE",
+    "Akun ini belum bisa ambil tugas COD. Butuh email aktif & akun berumur minimal 1 hari. Coba tugas Escrow dulu.",
+  ],
+  ["CANNOT_CLAIM_OWN_JOB", "Ini tugasmu sendiri, tidak bisa diambil."],
+  ["JOB_TAKEN", "Tugas sudah diambil orang lain."],
+  ["JOB_NOT_FOUND", "Tugas tidak ditemukan."],
+  ["TOO_MANY_ACTIVE_JOBS", "Maksimal 2 tugas aktif. Selesaikan dulu salah satunya."],
+  ["ACCOUNT_SUSPENDED", "Akunmu sedang dibekukan."],
+  ["COD_AMOUNT", "Nominal tugas COD di luar batas yang diizinkan."],
+  ["COD_DEBT_LIMIT", "Tunggakan komisi COD sudah mencapai batas."],
+  ["CLAIMS_PAUSED", "Pengambilan tugas sedang dijeda sementara."],
+  ["INSUFFICIENT_FUNDS", "Saldo dompetmu kurang untuk menahan dana ini. Top up dulu di Dompet."],
+  ["UNAUTHENTICATED", "Masuk dulu untuk mengambil tugas."],
+];
+
+export function errorMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : "";
+  for (const [code, text] of RPC_ERROR_TEXT) if (raw.includes(code)) return text;
+  return raw || "Permintaan ke server gagal.";
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result;
+      resolve(typeof result === "string" ? (result.split(",")[1] ?? "") : "");
+    };
+    reader.onerror = () => reject(new Error("Gagal membaca berkas."));
+    reader.readAsDataURL(file);
+  });
 }
 
 export function DemoProvider({ children }: { children: ReactNode }) {
@@ -182,6 +223,51 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener(LOCATION_CHANGED_EVENT, handleLocationChange);
     return () => window.removeEventListener(LOCATION_CHANGED_EVENT, handleLocationChange);
+  }, [refreshRemote]);
+
+  useEffect(() => {
+    const client = supabaseRef.current;
+    const userId = remoteUserId;
+    if (!client || !userId) return;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        void refreshRemote();
+      }, 400);
+    };
+
+    const channel = client
+      .channel(`live:${userId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` },
+        schedule,
+      )
+      .on("postgres_changes", { event: "*", schema: "public", table: "job_messages" }, schedule)
+      .on("postgres_changes", { event: "*", schema: "public", table: "job_offers" }, schedule)
+      .on("postgres_changes", { event: "*", schema: "public", table: "micro_jobs" }, schedule)
+      .subscribe();
+
+    // Fallback poll keeps chat/notifications fresh if realtime is unavailable.
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshRemote();
+    }, 20_000);
+    const onFocus = () => void refreshRemote();
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.clearInterval(poll);
+      window.removeEventListener("focus", onFocus);
+      void client.removeChannel(channel);
+    };
+  }, [remoteUserId, refreshRemote]);
+
+  const refresh = useCallback(() => {
+    void refreshRemote();
   }, [refreshRemote]);
 
   const remoteContext = useCallback(() => {
@@ -258,12 +344,21 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, draft: { ...prev.draft, photos } }));
   }, []);
 
+  const setDraftPayment = useCallback((method: PaymentMethod) => {
+    setState((prev) => ({ ...prev, draft: { ...prev.draft, paymentMethod: method } }));
+  }, []);
+
   const clearDraft = useCallback(() => {
     setState((prev) => ({ ...prev, draft: seedState.draft }));
   }, []);
 
   const publishJob = useCallback(
-    async (preview: AiPreview, text: string, location?: PublishLocation) => {
+    async (
+      preview: AiPreview,
+      text: string,
+      location?: PublishLocation,
+      paymentMethod: PaymentMethod = "escrow",
+    ) => {
       const price = Math.round((preview.priceMin + preview.priceMax) / 2_000) * 1_000;
       const points = rewardPoints(preview.estimatedMinutes);
       const base: Omit<Job, "id"> = {
@@ -274,6 +369,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         status: "open",
         price,
         points,
+        paymentMethod,
+        commission: paymentMethod === "cod" ? Math.round(price * 0.1) : 0,
         distanceM: 300,
         location: location?.label ?? "Dago, Bandung",
         area: location?.label ?? "Dago, Bandung",
@@ -301,6 +398,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             preview,
             description: text,
             location,
+            paymentMethod,
             photos: state.draft.photos,
           }),
         });
@@ -347,18 +445,19 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const claimJob = useCallback(
-    (id: string) => {
+    async (id: string): Promise<Job | undefined> => {
       const source = findJob(state, id);
       if (!source) return undefined;
-      if (remoteContext()) {
-        runRemote((client) => claimJobRpc(client, id));
-        const claimed: Job = {
+      const ctx = remoteContext();
+      if (ctx) {
+        const rows = (await claimJobRpc(ctx.client, id)) as { id: string; status: string }[] | null;
+        await refreshRemote();
+        const row = Array.isArray(rows) ? rows[0] : null;
+        return {
           ...source,
           role: "solver",
-          status: "in_progress",
-          checklist: source.checklist.map((item) => ({ ...item, done: false })),
+          status: (row?.status as JobStatus) ?? "in_progress",
         };
-        return claimed;
       }
       if (state.mine.some((job) => job.id === id)) return source;
       const claimed: Job = {
@@ -398,7 +497,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }));
       return claimed;
     },
-    [state, remoteContext, runRemote],
+    [state, remoteContext, refreshRemote],
   );
 
   const makeOffer = useCallback(
@@ -424,7 +523,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           {
             id: uid("notif"),
             title: "Tawaran terkirim",
-            body: `Tawaran ${new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(amount)} menunggu jawaban peminta.`,
+            body: `Tawaran ${new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(amount)} menunggu jawaban requester.`,
             time: "Baru saja",
             icon: "handshake",
             tone: "primary",
@@ -436,6 +535,24 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }));
     },
     [remoteContext, runRemote],
+  );
+
+  const respondOffer = useCallback(
+    async (offerId: string, accept: boolean): Promise<void> => {
+      const ctx = remoteContext();
+      if (ctx) {
+        await respondOfferRpc(ctx.client, offerId, accept);
+        await refreshRemote();
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        offers: prev.offers.map((offer) =>
+          offer.id === offerId ? { ...offer, status: accept ? "accepted" : "declined" } : offer,
+        ),
+      }));
+    },
+    [remoteContext, refreshRemote],
   );
 
   const sendMessage = useCallback(
@@ -517,19 +634,32 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const uploadProof = useCallback(
-    (jobId: string, fileName: string) => {
+    async (jobId: string, file: File): Promise<void> => {
       if (remoteContext()) {
-        runRemote((client, id) => addJobProof(client, jobId, id, `${jobId}/${fileName}`));
+        const data = await fileToBase64(file);
+        const response = await fetch("/api/jobs/proof", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            jobId,
+            fileName: file.name,
+            contentType: file.type,
+            data,
+          }),
+        });
+        const json = (await response.json()) as { path?: string; error?: string };
+        if (!response.ok || !json.path) throw new Error(json.error ?? "Gagal mengunggah bukti.");
+        await refreshRemote();
         return;
       }
       setState((prev) => ({
         ...prev,
         mine: prev.mine.map((job) =>
-          job.id === jobId ? { ...job, proofPhotos: [...(job.proofPhotos ?? []), fileName] } : job,
+          job.id === jobId ? { ...job, proofPhotos: [...(job.proofPhotos ?? []), file.name] } : job,
         ),
       }));
     },
-    [remoteContext, runRemote],
+    [remoteContext, refreshRemote],
   );
 
   const submitProof = useCallback(
@@ -554,7 +684,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           {
             id: uid("notif"),
             title: "Bukti terkirim",
-            body: "Peminta tugas akan meninjau bukti pekerjaanmu. Dana tetap aman di escrow.",
+            body: "Requester tugas akan meninjau bukti pekerjaanmu. Dana tetap aman di escrow.",
             time: "Baru saja",
             icon: "upload-file",
             tone: "info",
@@ -833,6 +963,26 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const getJob = useCallback((id: string) => findJob(state, id), [state]);
+  const loadJob = useCallback(
+    async (id: string): Promise<Job | null> => {
+      const ctx = remoteContext();
+      if (!ctx) return null;
+      try {
+        const job = await fetchJobById(ctx.client, ctx.id, id);
+        if (!job) return null;
+        setState((prev) =>
+          prev.feed.some((item) => item.id === job.id) ||
+          prev.mine.some((item) => item.id === job.id)
+            ? prev
+            : { ...prev, feed: [job, ...prev.feed] },
+        );
+        return job;
+      } catch {
+        return null;
+      }
+    },
+    [remoteContext],
+  );
   const getChatMessages = useCallback((id: string) => getChat(state, id), [state]);
 
   const unread = useMemo(
@@ -845,13 +995,16 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       state,
       hydrated,
       unread,
+      refresh,
       analyze,
       setDraftText,
       setDraftPhotos,
+      setDraftPayment,
       clearDraft,
       publishJob,
       claimJob,
       makeOffer,
+      respondOffer,
       sendMessage,
       checkIn,
       toggleChecklist,
@@ -867,19 +1020,23 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       markAllRead,
       resetDemo,
       getJob,
+      loadJob,
       getChatMessages,
     }),
     [
       state,
       hydrated,
       unread,
+      refresh,
       analyze,
       setDraftText,
       setDraftPhotos,
+      setDraftPayment,
       clearDraft,
       publishJob,
       claimJob,
       makeOffer,
+      respondOffer,
       sendMessage,
       checkIn,
       toggleChecklist,
@@ -895,6 +1052,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       markAllRead,
       resetDemo,
       getJob,
+      loadJob,
       getChatMessages,
     ],
   );

@@ -40,12 +40,12 @@ export function TinjauClient() {
   const doneCount = job.checklist.filter((item) => item.done).length;
   const photos = job.proofPhotos ?? [];
   const completed = job.status === "completed";
-  const proofAuthor = job.role === "solver" ? state.profile.name : "Pengerja";
+  const proofAuthor = job.role === "solver" ? state.profile.name : "Solver";
   const proofInitials = job.role === "solver" ? state.profile.initials : "PJ";
 
   function confirm() {
     confirmJob(id);
-    toast.success("Pekerjaan dikonfirmasi. Dana diteruskan ke Pengerja.");
+    toast.success("Pekerjaan dikonfirmasi. Dana diteruskan ke Solver.");
     router.push(`/tugas/${id}/selesai`);
   }
 
@@ -74,7 +74,7 @@ export function TinjauClient() {
         <div className="notice notice--success mt-16 mb-16">
           <Icon name="check-circle" />
           <span>
-            <strong>Tugas sudah selesai.</strong> Pembayaran sudah diteruskan ke Pengerja.
+            <strong>Tugas sudah selesai.</strong> Pembayaran sudah diteruskan ke Solver.
           </span>
         </div>
       ) : (
@@ -160,9 +160,9 @@ export function TinjauClient() {
             <div>
               <div className="strong" style={{ fontSize: 14 }}>
                 {formatRupiah(job.price)}{" "}
-                {completed ? "sudah dicairkan" : "akan dicairkan ke Pengerja"}
+                {completed ? "sudah dicairkan" : "akan dicairkan ke Solver"}
               </div>
-              <div className="tiny">Termasuk poin +{job.points} untuk Pengerja</div>
+              <div className="tiny">Termasuk poin +{job.points} untuk Solver</div>
             </div>
           </div>
         </div>

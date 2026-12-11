@@ -400,10 +400,27 @@ as $$
     );
 $$;
 
+create or replace function public.is_job_bidder(p_job_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.job_offers o
+    where o.job_id = p_job_id
+      and o.solver_id = (select auth.uid())
+  );
+$$;
+
 revoke all on function public.is_admin() from public, anon;
 revoke all on function public.is_job_party(uuid) from public, anon;
+revoke all on function public.is_job_bidder(uuid) from public, anon;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.is_job_party(uuid) to authenticated;
+grant execute on function public.is_job_bidder(uuid) to authenticated;
 
 revoke create on schema public from public, anon, authenticated;
 
@@ -492,8 +509,8 @@ create policy categories_read on public.job_categories
   for select to anon, authenticated
   using (true);
 
--- Jobs: open jobs are visible to everyone signed in; owners and solvers see
--- their own jobs. Private coordinates live in another table.
+-- Jobs: open jobs are visible to everyone signed in; owners, solvers and
+-- bidders see their own jobs. Private coordinates live in another table.
 drop policy if exists jobs_read on public.micro_jobs;
 create policy jobs_read on public.micro_jobs
   for select to authenticated
@@ -501,6 +518,7 @@ create policy jobs_read on public.micro_jobs
     status = 'open'
     or requester_id = (select auth.uid())
     or solver_id = (select auth.uid())
+    or public.is_job_bidder(id)
     or public.is_admin()
   );
 
@@ -552,15 +570,15 @@ create policy proofs_insert_solver on public.job_proofs
       select 1 from public.micro_jobs j
       where j.id = job_id
         and j.solver_id = (select auth.uid())
-        and j.status in ('in_progress','submitted')
+        and j.status in ('funded','in_progress','submitted')
     )
   );
 
--- Chat
+-- Chat (bidders may chat during negotiation, before the job is funded)
 drop policy if exists messages_read on public.job_messages;
 create policy messages_read on public.job_messages
   for select to authenticated
-  using (public.is_job_party(job_id));
+  using (public.is_job_party(job_id) or public.is_job_bidder(job_id));
 
 drop policy if exists messages_insert_party on public.job_messages;
 create policy messages_insert_party on public.job_messages
@@ -570,8 +588,11 @@ create policy messages_insert_party on public.job_messages
     and exists (
       select 1 from public.micro_jobs j
       where j.id = job_id
-        and (j.requester_id = (select auth.uid()) or j.solver_id = (select auth.uid()))
-        and j.status in ('funded','in_progress','submitted','disputed')
+        and (
+          j.requester_id = (select auth.uid())
+          or j.solver_id = (select auth.uid())
+          or public.is_job_bidder(j.id)
+        )
     )
   );
 
@@ -777,7 +798,7 @@ begin
     st_distance(j.geom_public, v_point),
     j.created_at
   from public.micro_jobs j
-  where j.status = 'open'
+  where (j.status = 'open' or public.is_job_bidder(j.id))
     and j.job_mode = 'offline'
     and j.geom_public is not null
     and (p_category is null or j.category = p_category)
@@ -2243,7 +2264,7 @@ begin
           select 1 from public.micro_jobs j
           where j.id = (storage.foldername(name))[1]::uuid
             and j.solver_id = (select auth.uid())
-            and j.status in ('in_progress','submitted')
+            and j.status in ('funded','in_progress','submitted')
         )
       )
     $policy$;
@@ -2265,6 +2286,1243 @@ begin
       )
     $policy$;
   end if;
+end;
+$$;
+
+-- ============================================================================
+-- 20261211000100_cod_commission.sql
+-- ============================================================================
+-- COD commission, debt, and payout settlement.
+
+alter table public.user_accounts
+  add column if not exists cod_debt_idr bigint not null default 0 check (cod_debt_idr >= 0);
+
+alter table public.micro_jobs
+  add column if not exists payment_method text not null default 'escrow'
+    check (payment_method in ('escrow','cod')),
+  add column if not exists commission_idr bigint not null default 0,
+  add column if not exists cod_confirmed_at timestamptz;
+
+alter table public.wallet_transactions
+  drop constraint if exists wallet_transactions_tx_type_check;
+alter table public.wallet_transactions
+  add constraint wallet_transactions_tx_type_check check (tx_type in (
+    'topup','escrow_lock','escrow_refund','job_payout','platform_fee',
+    'cancel_compensation','point_redeem','withdrawal','dispute_adjustment',
+    'cod_commission','cod_debt_settle'
+  ));
+
+insert into public.app_settings (key, value) values
+  ('cod_commission_pct', '10'::jsonb),
+  ('cod_commission_min_idr', '0'::jsonb),
+  ('cod_min_idr', '10000'::jsonb),
+  ('cod_max_idr', '500000'::jsonb),
+  ('cod_debt_limit_idr', '100000'::jsonb),
+  ('cod_min_account_age_days', '1'::jsonb),
+  ('cod_min_completed_jobs', '0'::jsonb)
+on conflict (key) do update set value = excluded.value, updated_at = now();
+
+create or replace function public._cod_eligible(p_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    not exists (select 1 from public.user_accounts where user_id = p_user_id and is_system)
+    and exists (
+      select 1
+      from auth.users u
+      where u.id = p_user_id
+        and u.email_confirmed_at is not null
+        and u.created_at <= now()
+          - make_interval(days => public._setting_int('cod_min_account_age_days', 1)::int)
+    )
+    and coalesce((select completed_jobs from public.user_profiles where id = p_user_id), 0)
+      >= public._setting_int('cod_min_completed_jobs', 0)
+    and not exists (
+      select 1 from public.user_accounts
+      where user_id = p_user_id and suspended_until is not null and suspended_until > now()
+    )
+    and coalesce((select cod_debt_idr from public.user_accounts where user_id = p_user_id), 0)
+      < public._setting_int('cod_debt_limit_idr', 100000);
+$$;
+
+create or replace function public._settle_cod_debt(p_user_id uuid, p_amount bigint)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_debt bigint;
+  v_pay bigint;
+  v_wallet bigint;
+  v_escrow bigint;
+  v_system uuid := public._system_user_id();
+  v_system_wallet bigint;
+begin
+  if p_amount is null or p_amount <= 0 then
+    return coalesce(p_amount, 0);
+  end if;
+  select cod_debt_idr, wallet_balance_idr, escrow_balance_idr
+  into v_debt, v_wallet, v_escrow
+  from public.user_accounts where user_id = p_user_id for update;
+  if v_debt is null or v_debt = 0 then
+    return p_amount;
+  end if;
+  v_pay := least(v_debt, p_amount);
+  if v_pay <= 0 then
+    return p_amount;
+  end if;
+  update public.user_accounts
+  set cod_debt_idr = cod_debt_idr - v_pay
+  where user_id = p_user_id;
+  if v_system is not null then
+    update public.user_accounts
+    set wallet_balance_idr = wallet_balance_idr + v_pay
+    where user_id = v_system
+    returning wallet_balance_idr into v_system_wallet;
+    insert into public.wallet_transactions (
+      user_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_system, 'cod_debt_settle', v_pay, 0,
+      v_system_wallet, 0, 'cod-debt-sys:' || gen_random_uuid()
+    );
+  end if;
+  insert into public.wallet_transactions (
+    user_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    p_user_id, 'cod_debt_settle', -v_pay, 0,
+    v_wallet, v_escrow, 'cod-debt:' || gen_random_uuid()
+  );
+  return p_amount - v_pay;
+end;
+$$;
+
+create or replace function public._settle_cod_debt_from_wallet(p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_debt bigint;
+  v_wallet bigint;
+  v_escrow bigint;
+  v_pay bigint;
+  v_system uuid := public._system_user_id();
+  v_system_wallet bigint;
+begin
+  select cod_debt_idr, wallet_balance_idr, escrow_balance_idr
+  into v_debt, v_wallet, v_escrow
+  from public.user_accounts where user_id = p_user_id for update;
+  if v_debt is null or v_debt = 0 or v_wallet <= 0 then
+    return;
+  end if;
+  v_pay := least(v_debt, v_wallet);
+  update public.user_accounts
+  set wallet_balance_idr = wallet_balance_idr - v_pay,
+      cod_debt_idr = cod_debt_idr - v_pay
+  where user_id = p_user_id
+  returning wallet_balance_idr, escrow_balance_idr into v_wallet, v_escrow;
+  if v_system is not null then
+    update public.user_accounts
+    set wallet_balance_idr = wallet_balance_idr + v_pay
+    where user_id = v_system
+    returning wallet_balance_idr into v_system_wallet;
+    insert into public.wallet_transactions (
+      user_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_system, 'cod_debt_settle', v_pay, 0,
+      v_system_wallet, 0, 'cod-debt-wd-sys:' || gen_random_uuid()
+    );
+  end if;
+  insert into public.wallet_transactions (
+    user_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    p_user_id, 'cod_debt_settle', -v_pay, 0,
+    v_wallet, v_escrow, 'cod-debt-wd:' || gen_random_uuid()
+  );
+end;
+$$;
+
+create or replace function public._complete_cod(p_job_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_pct bigint;
+  v_fee bigint;
+  v_wallet bigint;
+  v_escrow bigint;
+  v_paid bigint;
+  v_debt_add bigint;
+  v_system uuid := public._system_user_id();
+  v_system_wallet bigint;
+begin
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.status = 'completed' then
+    return;
+  end if;
+  if v_job.status <> 'submitted' then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+  v_pct := public._setting_int('cod_commission_pct', 10);
+  v_fee := greatest(
+    (v_amount * v_pct) / 100,
+    public._setting_int('cod_commission_min_idr', 0)
+  );
+
+  select wallet_balance_idr, escrow_balance_idr
+  into v_wallet, v_escrow
+  from public.user_accounts where user_id = v_job.solver_id for update;
+  if v_wallet is null then
+    raise exception 'JJ409 SOLVER_MISSING' using errcode = 'P0001';
+  end if;
+
+  v_paid := least(v_wallet, v_fee);
+  v_debt_add := v_fee - v_paid;
+
+  update public.user_accounts
+  set wallet_balance_idr = wallet_balance_idr - v_paid,
+      cod_debt_idr = cod_debt_idr + v_debt_add,
+      reward_points = reward_points + v_job.reward_points_offer
+  where user_id = v_job.solver_id
+  returning wallet_balance_idr, escrow_balance_idr into v_wallet, v_escrow;
+
+  if v_system is not null then
+    update public.user_accounts
+    set wallet_balance_idr = wallet_balance_idr + v_fee
+    where user_id = v_system
+    returning wallet_balance_idr into v_system_wallet;
+
+    insert into public.wallet_transactions (
+      user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_system, p_job_id, 'platform_fee', v_fee, 0,
+      v_system_wallet, 0, 'cod-fee:' || p_job_id::text
+    ) on conflict (idempotency_key) do nothing;
+  end if;
+
+  insert into public.wallet_transactions (
+    user_id, job_id, tx_type, amount_idr, escrow_delta_idr, points_delta,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_job.solver_id, p_job_id, 'cod_commission', -v_paid, 0, v_job.reward_points_offer,
+    v_wallet, v_escrow, 'cod-commission:' || p_job_id::text
+  ) on conflict (idempotency_key) do nothing;
+
+  update public.micro_jobs
+  set status = 'completed',
+      completed_at = now(),
+      cod_confirmed_at = now(),
+      commission_idr = v_fee
+  where id = p_job_id;
+
+  update public.user_profiles
+  set completed_jobs = completed_jobs + 1,
+      level = case
+        when coalesce((select reward_points from public.user_accounts where user_id = v_job.solver_id), 0) >= 1000
+          and coalesce(avg_rating, 0) >= 4.5 then 'gold'
+        when coalesce((select reward_points from public.user_accounts where user_id = v_job.solver_id), 0) >= 300
+          and completed_jobs + 1 >= 5 then 'silver'
+        else level
+      end
+  where id = v_job.solver_id;
+
+  perform public._notify(
+    v_job.solver_id,
+    'job_completed',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'commission_idr', v_fee)
+  );
+  perform public._notify(
+    v_job.requester_id,
+    'job_completed',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title)
+  );
+end;
+$$;
+
+create or replace function public.internal_create_job(
+  p_requester_id uuid,
+  p_payload jsonb,
+  p_audit jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, public, extensions, pg_temp
+as $$
+declare
+  v_id uuid := gen_random_uuid();
+  v_mode text := p_payload->>'job_mode';
+  v_payment text := coalesce(nullif(p_payload->>'payment_method', ''), 'escrow');
+  v_lat double precision := nullif(p_payload->>'lat', '')::double precision;
+  v_lng double precision := nullif(p_payload->>'lng', '')::double precision;
+  v_public geography;
+  v_private geography;
+  v_title text := nullif(p_payload->>'title', '');
+  v_description text := nullif(p_payload->>'description', '');
+  v_category text := nullif(p_payload->>'category', '');
+  v_price bigint := nullif(p_payload->>'price_idr', '')::bigint;
+  v_points integer := coalesce(nullif(p_payload->>'reward_points', '')::integer, 10);
+  v_checklist jsonb := coalesce(p_payload->'checklist', '[]'::jsonb);
+  v_expires timestamptz;
+begin
+  if v_mode not in ('offline','online') then
+    raise exception 'JJ400 INVALID_MODE' using errcode = 'P0001';
+  end if;
+  if v_payment not in ('escrow','cod') then
+    raise exception 'JJ400 INVALID_PAYMENT_METHOD' using errcode = 'P0001';
+  end if;
+  if v_title is null or char_length(v_title) > 120 then
+    raise exception 'JJ400 INVALID_TITLE' using errcode = 'P0001';
+  end if;
+  if v_description is null or char_length(v_description) > 500 then
+    raise exception 'JJ400 INVALID_DESCRIPTION' using errcode = 'P0001';
+  end if;
+  if not exists (select 1 from public.job_categories where slug = v_category) then
+    raise exception 'JJ400 INVALID_CATEGORY' using errcode = 'P0001';
+  end if;
+  if v_payment = 'cod' then
+    if v_mode <> 'offline' then
+      raise exception 'JJ400 COD_OFFLINE_ONLY' using errcode = 'P0001';
+    end if;
+    if v_price is null
+       or v_price < public._setting_int('cod_min_idr', 10000)
+       or v_price > public._setting_int('cod_max_idr', 500000) then
+      raise exception 'JJ400 COD_AMOUNT' using errcode = 'P0001';
+    end if;
+  end if;
+
+  if v_mode = 'offline' then
+    if v_lat is null or v_lng is null then
+      raise exception 'JJ400 LOCATION_REQUIRED' using errcode = 'P0001';
+    end if;
+    v_private := st_setsrid(st_makepoint(v_lng, v_lat), 4326)::geography;
+    v_public := st_project(v_private, 200 + random() * 100, radians(random() * 360));
+  end if;
+
+  v_expires := now() + case when v_mode = 'offline' then interval '6 hours' else interval '24 hours' end;
+
+  insert into public.micro_jobs (
+    id, requester_id, title, raw_description, job_mode, category, area_label,
+    geom_public, geohash5, price_idr, reward_points_offer, ai_checklist,
+    ai_meta, status, expires_at, payment_method
+  ) values (
+    v_id, p_requester_id, left(v_title, 120), left(v_description, 500), v_mode,
+    v_category, nullif(p_payload->>'area_label', ''), v_public,
+    case when v_public is null then null else st_geohash(v_public::geometry, 5) end,
+    coalesce(v_price, 0), least(greatest(v_points, 0), 50), v_checklist,
+    coalesce(p_payload->'ai_meta', '{}'::jsonb), 'pending_review', v_expires, v_payment
+  );
+
+  if v_mode = 'offline' then
+    insert into public.job_locations_private (job_id, geom, address_text)
+    values (v_id, v_private, nullif(p_payload->>'address_text', ''));
+  end if;
+
+  insert into public.ai_audit_log (
+    user_id, job_id, stage, input_hash, model, prompt_version, policy_version,
+    decision, injection_suspected, latency_ms
+  ) values (
+    p_requester_id, v_id, 'analyze',
+    coalesce(p_audit->>'input_hash', ''),
+    coalesce(p_audit->>'model', 'fallback'),
+    coalesce(p_audit->>'prompt_version', 'v3.0'),
+    coalesce(p_audit->>'policy_version', '2026-12-a'),
+    coalesce(nullif(p_audit->>'decision', ''), 'ok'),
+    coalesce((p_audit->>'injection_suspected')::boolean, false),
+    nullif(p_audit->>'latency_ms', '')::integer
+  );
+
+  return v_id;
+end;
+$$;
+
+create or replace function public.internal_publish_job(
+  p_job_id uuid,
+  p_final jsonb,
+  p_safety jsonb,
+  p_audit jsonb
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job public.micro_jobs%rowtype;
+  v_safe boolean := coalesce((p_safety->>'is_safe')::boolean, false);
+  v_manual boolean := coalesce((p_safety->>'needs_manual_review')::boolean, false);
+  v_injection boolean := coalesce((p_safety->>'injection_suspected')::boolean, false);
+  v_decision text;
+  v_status text;
+begin
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.status not in ('pending_review','needs_review') then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  if not v_safe then
+    v_decision := 'rejected';
+    v_status := 'rejected';
+  elsif v_manual or v_injection then
+    v_decision := 'needs_review';
+    v_status := 'needs_review';
+  else
+    v_decision := 'ok';
+    v_status := 'open';
+  end if;
+
+  update public.micro_jobs
+  set
+    title = left(coalesce(nullif(p_final->>'title', ''), title), 120),
+    raw_description = left(coalesce(nullif(p_final->>'description', ''), raw_description), 500),
+    job_mode = coalesce(nullif(p_final->>'job_mode', ''), job_mode),
+    category = coalesce(nullif(p_final->>'category', ''), category),
+    price_idr = coalesce(nullif(p_final->>'price_idr', '')::bigint, price_idr),
+    reward_points_offer = coalesce(nullif(p_final->>'reward_points', '')::integer, reward_points_offer),
+    ai_checklist = coalesce(p_final->'checklist', ai_checklist),
+    status = v_status
+  where id = p_job_id;
+
+  insert into public.ai_audit_log (
+    user_id, job_id, stage, input_hash, model, prompt_version, policy_version,
+    decision, injection_suspected, latency_ms
+  ) values (
+    v_job.requester_id, p_job_id, 'publish_recheck',
+    coalesce(p_audit->>'input_hash', ''),
+    coalesce(p_audit->>'model', 'fallback'),
+    coalesce(p_audit->>'prompt_version', 'v3.0'),
+    coalesce(p_audit->>'policy_version', '2026-12-a'),
+    v_decision, v_injection,
+    nullif(p_audit->>'latency_ms', '')::integer
+  );
+
+  return v_status;
+end;
+$$;
+
+create or replace function public.claim_job(
+  p_job_id uuid,
+  p_idem_key text default null
+)
+returns table (job_id uuid, status text, agreed_price_idr bigint)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_active int;
+  v_fee bigint;
+  v_key text := coalesce(nullif(p_idem_key, ''), 'claim:' || p_job_id::text || ':' || coalesce((select auth.uid())::text, 'anon'));
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  if public._setting_bool('kill_claims', false) then
+    raise exception 'JJ503 CLAIMS_PAUSED' using errcode = 'P0001';
+  end if;
+
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+
+  if v_job.solver_id = v_uid and v_job.status in ('funded','in_progress','submitted','disputed','completed') then
+    return query select v_job.id, v_job.status, coalesce(v_job.agreed_price_idr, v_job.price_idr);
+    return;
+  end if;
+  if v_job.requester_id = v_uid then
+    raise exception 'JJ400 CANNOT_CLAIM_OWN_JOB' using errcode = 'P0001';
+  end if;
+  if v_job.status not in ('open','negotiating') then
+    raise exception 'JJ410 JOB_TAKEN' using errcode = 'P0001';
+  end if;
+
+  if exists (
+    select 1 from public.user_accounts
+    where user_id = v_uid and suspended_until is not null and suspended_until > now()
+  ) then
+    raise exception 'JJ403 ACCOUNT_SUSPENDED' using errcode = 'P0001';
+  end if;
+
+  select count(*) into v_active
+  from public.micro_jobs m
+  where m.solver_id = v_uid and m.status in ('funded','in_progress');
+  if v_active >= 2 then
+    raise exception 'JJ429 TOO_MANY_ACTIVE_JOBS' using errcode = 'P0001';
+  end if;
+
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+
+  if v_job.payment_method = 'cod' then
+    if not public._cod_eligible(v_uid) then
+      raise exception 'JJ403 COD_NOT_ELIGIBLE' using errcode = 'P0001';
+    end if;
+    if v_amount < public._setting_int('cod_min_idr', 10000)
+       or v_amount > public._setting_int('cod_max_idr', 500000) then
+      raise exception 'JJ400 COD_AMOUNT' using errcode = 'P0001';
+    end if;
+    v_fee := greatest(
+      (v_amount * public._setting_int('cod_commission_pct', 10)) / 100,
+      public._setting_int('cod_commission_min_idr', 0)
+    );
+    if coalesce((select cod_debt_idr from public.user_accounts where user_id = v_uid), 0) + v_fee
+       > public._setting_int('cod_debt_limit_idr', 100000) then
+      raise exception 'JJ402 COD_DEBT_LIMIT' using errcode = 'P0001';
+    end if;
+
+    update public.micro_jobs
+    set status = 'in_progress', solver_id = v_uid, agreed_price_idr = v_amount,
+        funded_at = now(), started_at = now()
+    where id = p_job_id;
+
+    perform public._notify(
+      v_job.requester_id,
+      'job_claimed',
+      jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'solver_id', v_uid, 'method', 'cod')
+    );
+    perform public._notify(
+      v_uid,
+      'job_funded',
+      jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'method', 'cod')
+    );
+
+    return query select p_job_id, 'in_progress'::text, v_amount;
+    return;
+  end if;
+
+  update public.micro_jobs
+  set status = 'funded', solver_id = v_uid, agreed_price_idr = v_amount, funded_at = now()
+  where id = p_job_id;
+
+  perform public._lock_escrow(p_job_id, v_uid, v_job.requester_id, v_amount, v_key);
+
+  perform public._notify(
+    v_job.requester_id,
+    'job_claimed',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'solver_id', v_uid)
+  );
+  perform public._notify(
+    v_uid,
+    'job_funded',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'escrow_idr', v_amount)
+  );
+
+  return query select p_job_id, 'funded'::text, v_amount;
+end;
+$$;
+
+create or replace function public.confirm_job(p_job_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.requester_id <> v_uid then
+    raise exception 'JJ403 NOT_JOB_OWNER' using errcode = 'P0001';
+  end if;
+  if v_job.status = 'completed' then
+    return 'completed';
+  end if;
+  if v_job.status <> 'submitted' then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  if v_job.payment_method = 'cod' then
+    perform public._complete_cod(p_job_id);
+  else
+    perform public._release_escrow(p_job_id, 'confirm:' || p_job_id::text);
+  end if;
+  return 'completed';
+end;
+$$;
+
+create or replace function public.redeem_points(
+  p_points integer,
+  p_idem_key text default null
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_min integer := public._setting_int('min_redeem_points', 500)::integer;
+  v_value_per_point bigint := public._setting_int('point_value_idr', 10);
+  v_value bigint;
+  v_credit bigint;
+  v_wallet bigint;
+  v_escrow bigint;
+  v_points int;
+  v_key text := coalesce(nullif(p_idem_key, ''), 'redeem:' || gen_random_uuid()::text);
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  if p_points is null or p_points < v_min or p_points % 100 <> 0 then
+    raise exception 'JJ400 INVALID_POINTS' using errcode = 'P0001';
+  end if;
+
+  v_value := p_points * v_value_per_point;
+  v_credit := public._settle_cod_debt(v_uid, v_value);
+
+  update public.user_accounts
+  set reward_points = reward_points - p_points,
+      wallet_balance_idr = wallet_balance_idr + v_credit
+  where user_id = v_uid and reward_points >= p_points
+  returning wallet_balance_idr, escrow_balance_idr, reward_points
+  into v_wallet, v_escrow, v_points;
+
+  if not found then
+    raise exception 'JJ402 INSUFFICIENT_POINTS' using errcode = 'P0001';
+  end if;
+
+  insert into public.wallet_transactions (
+    user_id, tx_type, amount_idr, escrow_delta_idr, points_delta,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_uid, 'point_redeem', v_value, 0, -p_points,
+    v_wallet, v_escrow, v_key
+  );
+
+  perform public._notify(
+    v_uid,
+    'points_redeemed',
+    jsonb_build_object('points', p_points, 'value_idr', v_value, 'credited_idr', v_credit)
+  );
+
+  return v_credit;
+end;
+$$;
+
+create or replace function public.request_withdrawal(
+  p_amount_idr bigint,
+  p_idem_key text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_wallet bigint;
+  v_escrow bigint;
+  v_key text := coalesce(nullif(p_idem_key, ''), 'withdraw:' || gen_random_uuid()::text);
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  if public._setting_bool('kill_withdraw', false) then
+    raise exception 'JJ503 WITHDRAWALS_PAUSED' using errcode = 'P0001';
+  end if;
+  if p_amount_idr is null or p_amount_idr <= 0 then
+    raise exception 'JJ400 INVALID_AMOUNT' using errcode = 'P0001';
+  end if;
+
+  perform public._settle_cod_debt_from_wallet(v_uid);
+
+  update public.user_accounts
+  set wallet_balance_idr = wallet_balance_idr - p_amount_idr
+  where user_id = v_uid and wallet_balance_idr >= p_amount_idr
+  returning wallet_balance_idr, escrow_balance_idr into v_wallet, v_escrow;
+
+  if not found then
+    raise exception 'JJ402 INSUFFICIENT_FUNDS' using errcode = 'P0001';
+  end if;
+
+  insert into public.wallet_transactions (
+    user_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_uid, 'withdrawal', -p_amount_idr, 0,
+    v_wallet, v_escrow, v_key
+  );
+
+  perform public._notify(
+    v_uid,
+    'withdrawal_requested',
+    jsonb_build_object('amount_idr', p_amount_idr)
+  );
+
+  return 'requested';
+end;
+$$;
+
+create or replace function public._release_escrow(
+  p_job_id uuid,
+  p_idem_key text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_fee bigint;
+  v_payout bigint;
+  v_credit bigint;
+  v_fee_pct bigint;
+  v_system uuid := public._system_user_id();
+  v_req_wallet bigint;
+  v_req_escrow bigint;
+  v_solver_wallet bigint;
+  v_solver_escrow bigint;
+  v_system_wallet bigint;
+begin
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.status = 'completed' then
+    return;
+  end if;
+  if v_job.status not in ('submitted','disputed') then
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+  v_fee_pct := public._setting_int('platform_fee_pct', 0);
+  v_fee := (v_amount * v_fee_pct) / 100;
+  v_payout := v_amount - v_fee;
+
+  update public.user_accounts
+  set escrow_balance_idr = escrow_balance_idr - v_amount
+  where user_id = v_job.requester_id
+    and escrow_balance_idr >= v_amount
+  returning wallet_balance_idr, escrow_balance_idr into v_req_wallet, v_req_escrow;
+
+  if not found then
+    raise exception 'JJ409 ESCROW_MISMATCH' using errcode = 'P0001';
+  end if;
+
+  v_credit := public._settle_cod_debt(v_job.solver_id, v_payout);
+
+  update public.user_accounts
+  set wallet_balance_idr = wallet_balance_idr + v_credit,
+      reward_points = reward_points + v_job.reward_points_offer
+  where user_id = v_job.solver_id
+  returning wallet_balance_idr, escrow_balance_idr into v_solver_wallet, v_solver_escrow;
+
+  if not found then
+    raise exception 'JJ409 SOLVER_MISSING' using errcode = 'P0001';
+  end if;
+
+  insert into public.wallet_transactions (
+    user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_job.requester_id, p_job_id, 'job_payout', 0, -v_amount,
+    v_req_wallet, v_req_escrow, p_idem_key || ':req'
+  ) on conflict (idempotency_key) do nothing;
+
+  insert into public.wallet_transactions (
+    user_id, job_id, tx_type, amount_idr, escrow_delta_idr, points_delta,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_job.solver_id, p_job_id, 'job_payout', v_payout, 0, v_job.reward_points_offer,
+    v_solver_wallet, v_solver_escrow, p_idem_key || ':solver'
+  ) on conflict (idempotency_key) do nothing;
+
+  if v_fee > 0 then
+    if v_system is null then
+      raise exception 'JJ500 SYSTEM_ACCOUNT_MISSING' using errcode = 'P0001';
+    end if;
+    update public.user_accounts
+    set wallet_balance_idr = wallet_balance_idr + v_fee
+    where user_id = v_system
+    returning wallet_balance_idr into v_system_wallet;
+
+    insert into public.wallet_transactions (
+      user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_system, p_job_id, 'platform_fee', v_fee, 0,
+      v_system_wallet, 0, p_idem_key || ':fee'
+    ) on conflict (idempotency_key) do nothing;
+  end if;
+
+  update public.micro_jobs
+  set status = 'completed', completed_at = now()
+  where id = p_job_id;
+
+  update public.user_profiles
+  set completed_jobs = completed_jobs + 1,
+      level = case
+        when coalesce((select reward_points from public.user_accounts where user_id = v_job.solver_id), 0) >= 1000
+          and coalesce(avg_rating, 0) >= 4.5 then 'gold'
+        when coalesce((select reward_points from public.user_accounts where user_id = v_job.solver_id), 0) >= 300
+          and completed_jobs + 1 >= 5 then 'silver'
+        else level
+      end
+  where id = v_job.solver_id;
+
+  perform public._notify(
+    v_job.solver_id,
+    'job_completed',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'payout_idr', v_credit)
+  );
+  perform public._notify(
+    v_job.requester_id,
+    'job_completed',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title)
+  );
+end;
+$$;
+
+-- ============================================================================
+-- 20261211000200_midtrans_payments.sql
+-- ============================================================================
+-- Midtrans Snap escrow: pay-at-claim payment intents.
+
+alter table public.micro_jobs
+  drop constraint if exists micro_jobs_status_check;
+alter table public.micro_jobs
+  add constraint micro_jobs_status_check check (status in (
+    'pending_review','needs_review','rejected','open','negotiating',
+    'awaiting_payment','funded','in_progress','submitted','completed',
+    'cancelled','expired','disputed'
+  ));
+alter table public.micro_jobs
+  add column if not exists payment_expires_at timestamptz;
+
+create table if not exists public.payments (
+  id uuid primary key default gen_random_uuid(),
+  job_id uuid not null references public.micro_jobs(id) on delete cascade,
+  requester_id uuid not null references public.user_profiles(id),
+  solver_id uuid references public.user_profiles(id),
+  provider text not null default 'midtrans' check (provider in ('midtrans')),
+  provider_ref text,
+  order_id text not null unique,
+  amount_idr bigint not null check (amount_idr > 0),
+  status text not null default 'pending'
+    check (status in ('pending','paid','expired','failed','cancelled')),
+  method text,
+  snap_token text,
+  snap_url text,
+  expires_at timestamptz not null,
+  paid_at timestamptz,
+  raw jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists idx_payments_job on public.payments (job_id, created_at desc);
+
+alter table public.payments enable row level security;
+
+drop policy if exists payments_read on public.payments;
+create policy payments_read on public.payments
+  for select to authenticated
+  using (
+    requester_id = (select auth.uid())
+    or solver_id = (select auth.uid())
+  );
+
+grant select on public.payments to authenticated;
+grant all on public.payments to service_role;
+
+create or replace function public.internal_mark_payment_paid(
+  p_order_id text,
+  p_provider_ref text,
+  p_raw jsonb
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_pay public.payments%rowtype;
+  v_job public.micro_jobs%rowtype;
+  v_wallet bigint;
+  v_escrow bigint;
+begin
+  select * into v_pay from public.payments where order_id = p_order_id for update;
+  if not found then
+    raise exception 'JJ404 PAYMENT_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_pay.status = 'paid' then
+    return 'paid';
+  end if;
+  if v_pay.status <> 'pending' then
+    return v_pay.status;
+  end if;
+
+  select * into v_job from public.micro_jobs where id = v_pay.job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+
+  update public.user_accounts
+  set escrow_balance_idr = escrow_balance_idr + v_pay.amount_idr
+  where user_id = v_job.requester_id
+  returning wallet_balance_idr, escrow_balance_idr into v_wallet, v_escrow;
+
+  if not found then
+    raise exception 'JJ409 ACCOUNT_MISSING' using errcode = 'P0001';
+  end if;
+
+  insert into public.wallet_transactions (
+    user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_job.requester_id, v_job.id, 'escrow_lock', 0, v_pay.amount_idr,
+    v_wallet, v_escrow, 'pay:' || p_order_id
+  ) on conflict (idempotency_key) do nothing;
+
+  update public.payments
+  set status = 'paid',
+      provider_ref = p_provider_ref,
+      paid_at = now(),
+      raw = p_raw,
+      updated_at = now()
+  where order_id = p_order_id;
+
+  update public.micro_jobs
+  set status = 'funded',
+      funded_at = now(),
+      payment_expires_at = null
+  where id = v_job.id;
+
+  perform public._notify(
+    v_pay.solver_id,
+    'job_funded',
+    jsonb_build_object('job_id', v_job.id, 'title', v_job.title, 'escrow_idr', v_pay.amount_idr)
+  );
+  perform public._notify(
+    v_job.requester_id,
+    'job_claimed',
+    jsonb_build_object('job_id', v_job.id, 'title', v_job.title, 'solver_id', v_pay.solver_id)
+  );
+
+  return 'paid';
+end;
+$$;
+
+create or replace function public.internal_mark_payment_failed(
+  p_order_id text,
+  p_status text,
+  p_raw jsonb
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_pay public.payments%rowtype;
+  v_job public.micro_jobs%rowtype;
+  v_status text := case when p_status = 'expire' then 'expired' else 'failed' end;
+begin
+  select * into v_pay from public.payments where order_id = p_order_id for update;
+  if not found then
+    raise exception 'JJ404 PAYMENT_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_pay.status = 'paid' then
+    return 'paid';
+  end if;
+  if v_pay.status <> 'pending' then
+    return v_pay.status;
+  end if;
+
+  select * into v_job from public.micro_jobs where id = v_pay.job_id for update;
+  if not found then
+    return v_status;
+  end if;
+
+  update public.payments
+  set status = v_status, raw = p_raw, updated_at = now()
+  where order_id = p_order_id;
+
+  if v_job.status = 'awaiting_payment' then
+    update public.micro_jobs
+    set status = 'open',
+        solver_id = null,
+        agreed_price_idr = null,
+        funded_at = null,
+        started_at = null,
+        payment_expires_at = null
+    where id = v_job.id;
+
+    perform public._notify(
+      v_pay.solver_id,
+      'job_cancelled',
+      jsonb_build_object('job_id', v_job.id, 'title', v_job.title, 'status', v_status)
+    );
+  end if;
+
+  return v_status;
+end;
+$$;
+
+create or replace function public.claim_job(
+  p_job_id uuid,
+  p_idem_key text default null
+)
+returns table (job_id uuid, status text, agreed_price_idr bigint)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_active int;
+  v_fee bigint;
+  v_balance bigint;
+  v_key text := coalesce(nullif(p_idem_key, ''), 'claim:' || p_job_id::text || ':' || coalesce((select auth.uid())::text, 'anon'));
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  if public._setting_bool('kill_claims', false) then
+    raise exception 'JJ503 CLAIMS_PAUSED' using errcode = 'P0001';
+  end if;
+
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+
+  if v_job.solver_id = v_uid and v_job.status in ('awaiting_payment','funded','in_progress','submitted','disputed','completed') then
+    return query select v_job.id, v_job.status, coalesce(v_job.agreed_price_idr, v_job.price_idr);
+    return;
+  end if;
+  if v_job.requester_id = v_uid then
+    raise exception 'JJ400 CANNOT_CLAIM_OWN_JOB' using errcode = 'P0001';
+  end if;
+  if v_job.status not in ('open','negotiating') then
+    raise exception 'JJ410 JOB_TAKEN' using errcode = 'P0001';
+  end if;
+
+  if exists (
+    select 1 from public.user_accounts
+    where user_id = v_uid and suspended_until is not null and suspended_until > now()
+  ) then
+    raise exception 'JJ403 ACCOUNT_SUSPENDED' using errcode = 'P0001';
+  end if;
+
+  select count(*) into v_active
+  from public.micro_jobs m
+  where m.solver_id = v_uid and m.status in ('awaiting_payment','funded','in_progress');
+  if v_active >= 2 then
+    raise exception 'JJ429 TOO_MANY_ACTIVE_JOBS' using errcode = 'P0001';
+  end if;
+
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+
+  if v_job.payment_method = 'cod' then
+    if not public._cod_eligible(v_uid) then
+      raise exception 'JJ403 COD_NOT_ELIGIBLE' using errcode = 'P0001';
+    end if;
+    if v_amount < public._setting_int('cod_min_idr', 10000)
+       or v_amount > public._setting_int('cod_max_idr', 500000) then
+      raise exception 'JJ400 COD_AMOUNT' using errcode = 'P0001';
+    end if;
+    v_fee := greatest(
+      (v_amount * public._setting_int('cod_commission_pct', 10)) / 100,
+      public._setting_int('cod_commission_min_idr', 0)
+    );
+    if coalesce((select cod_debt_idr from public.user_accounts where user_id = v_uid), 0) + v_fee
+       > public._setting_int('cod_debt_limit_idr', 100000) then
+      raise exception 'JJ402 COD_DEBT_LIMIT' using errcode = 'P0001';
+    end if;
+
+    update public.micro_jobs
+    set status = 'in_progress', solver_id = v_uid, agreed_price_idr = v_amount,
+        funded_at = now(), started_at = now()
+    where id = p_job_id;
+
+    perform public._notify(
+      v_job.requester_id,
+      'job_claimed',
+      jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'solver_id', v_uid, 'method', 'cod')
+    );
+    perform public._notify(
+      v_uid,
+      'job_funded',
+      jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'method', 'cod')
+    );
+
+    return query select p_job_id, 'in_progress'::text, v_amount;
+    return;
+  end if;
+
+  select wallet_balance_idr into v_balance
+  from public.user_accounts where user_id = v_job.requester_id;
+
+  if v_balance is not null and v_balance >= v_amount then
+    update public.micro_jobs
+    set status = 'funded', solver_id = v_uid, agreed_price_idr = v_amount, funded_at = now()
+    where id = p_job_id;
+    perform public._lock_escrow(p_job_id, v_uid, v_job.requester_id, v_amount, v_key);
+    perform public._notify(
+      v_job.requester_id,
+      'job_claimed',
+      jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'solver_id', v_uid)
+    );
+    perform public._notify(
+      v_uid,
+      'job_funded',
+      jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'escrow_idr', v_amount)
+    );
+    return query select p_job_id, 'funded'::text, v_amount;
+    return;
+  end if;
+
+  update public.micro_jobs
+  set status = 'awaiting_payment',
+      solver_id = v_uid,
+      agreed_price_idr = v_amount,
+      payment_expires_at = now() + interval '15 minutes'
+  where id = p_job_id;
+
+  perform public._notify(
+    v_job.requester_id,
+    'job_claimed',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'solver_id', v_uid, 'awaiting_payment', true)
+  );
+
+  return query select p_job_id, 'awaiting_payment'::text, v_amount;
+end;
+$$;
+
+create or replace function public.cancel_job(
+  p_job_id uuid,
+  p_reason text default null,
+  p_idem_key text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_comp bigint;
+  v_key text := coalesce(nullif(p_idem_key, ''), 'cancel:' || p_job_id::text || ':' || coalesce((select auth.uid())::text, 'anon'));
+  v_status text;
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_uid <> v_job.requester_id
+     and (v_job.solver_id is null or v_uid <> v_job.solver_id) then
+    raise exception 'JJ403 NOT_JOB_PARTY' using errcode = 'P0001';
+  end if;
+  if v_job.status in ('cancelled','expired','completed') then
+    return v_job.status;
+  end if;
+
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+
+  if v_job.status in ('open','negotiating','awaiting_payment') then
+    if v_uid <> v_job.requester_id and v_job.status <> 'awaiting_payment' then
+      raise exception 'JJ403 NOT_JOB_OWNER' using errcode = 'P0001';
+    end if;
+    if v_job.status = 'awaiting_payment' then
+      update public.payments
+      set status = 'cancelled', updated_at = now()
+      where job_id = p_job_id and status = 'pending';
+    end if;
+    v_status := 'cancelled';
+  elsif v_job.status = 'funded' then
+    if v_uid = v_job.requester_id then
+      perform public._refund_escrow(p_job_id, v_key, 0);
+      v_status := 'cancelled';
+    else
+      perform public._refund_escrow(p_job_id, v_key, 0);
+      v_status := 'open';
+    end if;
+  elsif v_job.status = 'in_progress' then
+    if v_job.payment_method = 'cod' then
+      v_status := case when v_uid = v_job.requester_id then 'cancelled' else 'open' end;
+      update public.user_accounts
+      set cancelled_jobs = cancelled_jobs + 1
+      where user_id = v_uid;
+    elsif v_uid = v_job.requester_id then
+      v_comp := least((v_amount * 20) / 100, 15000);
+      perform public._refund_escrow(p_job_id, v_key, v_comp);
+      v_status := 'cancelled';
+      update public.user_accounts
+      set cancelled_jobs = cancelled_jobs + 1
+      where user_id = v_uid;
+    else
+      perform public._refund_escrow(p_job_id, v_key, 0);
+      v_status := 'open';
+      update public.user_accounts
+      set cancelled_jobs = cancelled_jobs + 1
+      where user_id = v_uid;
+    end if;
+  else
+    raise exception 'JJ409 INVALID_STATE' using errcode = 'P0001';
+  end if;
+
+  update public.micro_jobs
+  set status = v_status,
+      cancelled_at = case when v_status = 'cancelled' then now() else null end,
+      cancel_reason = case when v_status = 'cancelled' then left(coalesce(p_reason, 'Dibatalkan'), 280) else cancel_reason end,
+      solver_id = case when v_status = 'open' then null else solver_id end,
+      agreed_price_idr = case when v_status = 'open' then null else agreed_price_idr end,
+      funded_at = case when v_status = 'open' then null else funded_at end,
+      started_at = case when v_status = 'open' then null else started_at end,
+      payment_expires_at = null
+  where id = p_job_id;
+
+  perform public._notify(
+    case when v_uid = v_job.requester_id then v_job.solver_id else v_job.requester_id end,
+    'job_cancelled',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'status', v_status)
+  );
+
+  return v_status;
 end;
 $$;
 
@@ -2306,6 +3564,540 @@ set value = excluded.value,
 -- insert into public.admin_roles (user_id, role)
 -- select id, 'admin' from auth.users where email = 'admin@example.com'
 -- on conflict (user_id) do update set role = excluded.role;
+
+-- ============================================================================
+-- 20261211000500_realtime_publication.sql
+-- Publish tables the client subscribes to for live chat/notifications.
+-- ============================================================================
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    begin
+      execute 'alter publication supabase_realtime add table public.notifications';
+    exception when duplicate_object then null;
+    end;
+    begin
+      execute 'alter publication supabase_realtime add table public.job_messages';
+    exception when duplicate_object then null;
+    end;
+    begin
+      execute 'alter publication supabase_realtime add table public.job_offers';
+    exception when duplicate_object then null;
+    end;
+    begin
+      execute 'alter publication supabase_realtime add table public.micro_jobs';
+    exception when duplicate_object then null;
+    end;
+  end if;
+end;
+$$;
+
+-- Per-account credit line: users can fund/claim jobs without topping up first.
+-- The shortfall becomes debt (credit_debt_idr), settled automatically from later
+-- balance, payouts, or redeemed points. COD commission debt (cod_debt_idr)
+-- shares the same limit.
+
+alter table public.user_accounts
+  add column if not exists credit_limit_idr bigint
+    check (credit_limit_idr is null or credit_limit_idr >= 0),
+  add column if not exists credit_debt_idr bigint not null default 0
+    check (credit_debt_idr >= 0);
+
+insert into public.app_settings (key, value) values
+  ('credit_enabled', 'true'::jsonb),
+  ('credit_limit_default_idr', '100000'::jsonb)
+on conflict (key) do update set value = excluded.value, updated_at = now();
+
+alter table public.wallet_transactions
+  drop constraint if exists wallet_transactions_tx_type_check;
+alter table public.wallet_transactions
+  add constraint wallet_transactions_tx_type_check check (tx_type in (
+    'topup','escrow_lock','escrow_refund','job_payout','platform_fee',
+    'cancel_compensation','point_redeem','withdrawal','dispute_adjustment',
+    'cod_commission','cod_debt_settle','credit_borrow','credit_settle'
+  ));
+
+create or replace function public._credit_limit(p_user_id uuid)
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when not public._setting_bool('credit_enabled', true) then 0
+    else coalesce(
+      (select credit_limit_idr from public.user_accounts where user_id = p_user_id),
+      public._setting_int('credit_limit_default_idr', 0)
+    )
+  end;
+$$;
+
+create or replace function public._credit_remaining(p_user_id uuid)
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select greatest(
+    0,
+    public._credit_limit(p_user_id)
+      - coalesce((select cod_debt_idr from public.user_accounts where user_id = p_user_id), 0)
+      - coalesce((select credit_debt_idr from public.user_accounts where user_id = p_user_id), 0)
+  );
+$$;
+
+revoke all on function public._credit_limit(uuid) from public, anon, authenticated;
+revoke all on function public._credit_remaining(uuid) from public, anon, authenticated;
+
+create or replace function public.my_credit()
+returns table (
+  credit_limit_idr bigint,
+  credit_remaining_idr bigint,
+  credit_debt_idr bigint,
+  cod_debt_idr bigint
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    public._credit_limit((select auth.uid())),
+    public._credit_remaining((select auth.uid())),
+    coalesce((select credit_debt_idr from public.user_accounts where user_id = (select auth.uid())), 0),
+    coalesce((select cod_debt_idr from public.user_accounts where user_id = (select auth.uid())), 0);
+$$;
+
+revoke all on function public.my_credit() from public, anon;
+grant execute on function public.my_credit() to authenticated;
+
+-- Eligibility now depends on remaining credit, not account age.
+create or replace function public._cod_eligible(p_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    not exists (select 1 from public.user_accounts where user_id = p_user_id and is_system)
+    and exists (
+      select 1
+      from auth.users u
+      where u.id = p_user_id
+        and u.email_confirmed_at is not null
+    )
+    and coalesce((select completed_jobs from public.user_profiles where id = p_user_id), 0)
+      >= public._setting_int('cod_min_completed_jobs', 0)
+    and not exists (
+      select 1 from public.user_accounts
+      where user_id = p_user_id and suspended_until is not null and suspended_until > now()
+    )
+    and public._credit_remaining(p_user_id) > 0;
+$$;
+
+-- Fund escrow from wallet first, then from the remaining credit line.
+create or replace function public._lock_escrow(
+  p_job_id uuid,
+  p_solver_id uuid,
+  p_requester_id uuid,
+  p_amount_idr bigint,
+  p_idem_key text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_wallet bigint;
+  v_escrow bigint;
+  v_remaining bigint;
+  v_pay_wallet bigint;
+  v_pay_credit bigint;
+begin
+  if exists (select 1 from public.wallet_transactions where idempotency_key = p_idem_key) then
+    return;
+  end if;
+
+  select wallet_balance_idr, escrow_balance_idr into v_wallet, v_escrow
+  from public.user_accounts where user_id = p_requester_id for update;
+
+  v_remaining := public._credit_remaining(p_requester_id);
+  if v_wallet is null or v_wallet + v_remaining < p_amount_idr then
+    raise exception 'JJ402 INSUFFICIENT_FUNDS' using errcode = 'P0001';
+  end if;
+
+  v_pay_wallet := least(v_wallet, p_amount_idr);
+  v_pay_credit := p_amount_idr - v_pay_wallet;
+
+  update public.user_accounts
+  set wallet_balance_idr = wallet_balance_idr - v_pay_wallet,
+      escrow_balance_idr = escrow_balance_idr + p_amount_idr,
+      credit_debt_idr = credit_debt_idr + v_pay_credit
+  where user_id = p_requester_id
+  returning wallet_balance_idr, escrow_balance_idr into v_wallet, v_escrow;
+
+  insert into public.wallet_transactions (
+    user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    p_requester_id, p_job_id, 'escrow_lock', -v_pay_wallet, p_amount_idr,
+    v_wallet, v_escrow, p_idem_key
+  );
+
+  if v_pay_credit > 0 then
+    insert into public.wallet_transactions (
+      user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      p_requester_id, p_job_id, 'credit_borrow', v_pay_credit, 0,
+      v_wallet, v_escrow, p_idem_key || ':credit'
+    ) on conflict (idempotency_key) do nothing;
+  end if;
+end;
+$$;
+
+-- Refund repays any credit debt first; the rest returns to the wallet.
+create or replace function public._refund_escrow(
+  p_job_id uuid,
+  p_idem_key text,
+  p_compensation_idr bigint default 0
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_refund bigint;
+  v_comp bigint := greatest(coalesce(p_compensation_idr, 0), 0);
+  v_debt bigint;
+  v_repay bigint;
+  v_to_wallet bigint;
+  v_req_wallet bigint;
+  v_req_escrow bigint;
+  v_solver_wallet bigint;
+  v_solver_escrow bigint;
+begin
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_job.status not in ('funded','in_progress','submitted','disputed') then
+    return;
+  end if;
+
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+  v_comp := least(v_comp, v_amount);
+  v_refund := v_amount - v_comp;
+
+  select credit_debt_idr into v_debt
+  from public.user_accounts where user_id = v_job.requester_id for update;
+  v_repay := least(coalesce(v_debt, 0), v_refund);
+  v_to_wallet := v_refund - v_repay;
+
+  update public.user_accounts
+  set escrow_balance_idr = escrow_balance_idr - v_amount,
+      credit_debt_idr = credit_debt_idr - v_repay,
+      wallet_balance_idr = wallet_balance_idr + v_to_wallet
+  where user_id = v_job.requester_id
+    and escrow_balance_idr >= v_amount
+  returning wallet_balance_idr, escrow_balance_idr into v_req_wallet, v_req_escrow;
+
+  if not found then
+    raise exception 'JJ409 ESCROW_MISMATCH' using errcode = 'P0001';
+  end if;
+
+  insert into public.wallet_transactions (
+    user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    v_job.requester_id, p_job_id, 'escrow_refund', v_to_wallet, -v_amount,
+    v_req_wallet, v_req_escrow, p_idem_key || ':refund'
+  ) on conflict (idempotency_key) do nothing;
+
+  if v_repay > 0 then
+    insert into public.wallet_transactions (
+      user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_job.requester_id, p_job_id, 'credit_settle', 0, 0,
+      v_req_wallet, v_req_escrow, p_idem_key || ':repay'
+    ) on conflict (idempotency_key) do nothing;
+  end if;
+
+  if v_comp > 0 and v_job.solver_id is not null then
+    update public.user_accounts
+    set wallet_balance_idr = wallet_balance_idr + v_comp
+    where user_id = v_job.solver_id
+    returning wallet_balance_idr, escrow_balance_idr into v_solver_wallet, v_solver_escrow;
+
+    insert into public.wallet_transactions (
+      user_id, job_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_job.solver_id, p_job_id, 'cancel_compensation', v_comp, 0,
+      v_solver_wallet, v_solver_escrow, p_idem_key || ':comp'
+    ) on conflict (idempotency_key) do nothing;
+  end if;
+end;
+$$;
+
+-- Debt settlement now clears COD debt, then credit debt.
+create or replace function public._settle_cod_debt(p_user_id uuid, p_amount bigint)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_cod bigint;
+  v_credit bigint;
+  v_wallet bigint;
+  v_escrow bigint;
+  v_remaining bigint;
+  v_pay bigint;
+  v_system uuid := public._system_user_id();
+  v_system_wallet bigint;
+begin
+  if p_amount is null or p_amount <= 0 then
+    return coalesce(p_amount, 0);
+  end if;
+
+  select cod_debt_idr, credit_debt_idr, wallet_balance_idr, escrow_balance_idr
+  into v_cod, v_credit, v_wallet, v_escrow
+  from public.user_accounts where user_id = p_user_id for update;
+  if v_wallet is null then
+    return p_amount;
+  end if;
+
+  v_remaining := p_amount;
+
+  if coalesce(v_cod, 0) > 0 then
+    v_pay := least(v_cod, v_remaining);
+    update public.user_accounts
+    set cod_debt_idr = cod_debt_idr - v_pay
+    where user_id = p_user_id;
+    insert into public.wallet_transactions (
+      user_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      p_user_id, 'cod_debt_settle', -v_pay, 0,
+      v_wallet, v_escrow, 'cod-debt:' || gen_random_uuid()
+    );
+    v_remaining := v_remaining - v_pay;
+  end if;
+
+  if v_remaining > 0 and coalesce(v_credit, 0) > 0 then
+    v_pay := least(v_credit, v_remaining);
+    update public.user_accounts
+    set credit_debt_idr = credit_debt_idr - v_pay
+    where user_id = p_user_id;
+    insert into public.wallet_transactions (
+      user_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      p_user_id, 'credit_settle', -v_pay, 0,
+      v_wallet, v_escrow, 'credit-debt:' || gen_random_uuid()
+    );
+    v_remaining := v_remaining - v_pay;
+  end if;
+
+  v_pay := p_amount - v_remaining;
+  if v_pay > 0 and v_system is not null then
+    update public.user_accounts
+    set wallet_balance_idr = wallet_balance_idr + v_pay
+    where user_id = v_system
+    returning wallet_balance_idr into v_system_wallet;
+    insert into public.wallet_transactions (
+      user_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_system, 'credit_settle', v_pay, 0,
+      v_system_wallet, 0, 'debt-sys:' || gen_random_uuid()
+    );
+  end if;
+
+  return v_remaining;
+end;
+$$;
+
+-- Clearing debt from an existing wallet balance (e.g. before withdrawal).
+create or replace function public._settle_cod_debt_from_wallet(p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_debt bigint;
+  v_wallet bigint;
+  v_escrow bigint;
+  v_pay bigint;
+  v_system uuid := public._system_user_id();
+  v_system_wallet bigint;
+begin
+  select cod_debt_idr + credit_debt_idr, wallet_balance_idr, escrow_balance_idr
+  into v_debt, v_wallet, v_escrow
+  from public.user_accounts where user_id = p_user_id for update;
+  if v_debt is null or v_debt = 0 or v_wallet <= 0 then
+    return;
+  end if;
+  v_pay := least(v_debt, v_wallet);
+  update public.user_accounts
+  set wallet_balance_idr = wallet_balance_idr - v_pay,
+      credit_debt_idr = greatest(0, credit_debt_idr - v_pay),
+      cod_debt_idr = greatest(0, cod_debt_idr - greatest(0, v_pay - credit_debt_idr))
+  where user_id = p_user_id
+  returning wallet_balance_idr, escrow_balance_idr into v_wallet, v_escrow;
+  if v_system is not null then
+    update public.user_accounts
+    set wallet_balance_idr = wallet_balance_idr + v_pay
+    where user_id = v_system
+    returning wallet_balance_idr into v_system_wallet;
+    insert into public.wallet_transactions (
+      user_id, tx_type, amount_idr, escrow_delta_idr,
+      balance_after_idr, escrow_after_idr, idempotency_key
+    ) values (
+      v_system, 'credit_settle', v_pay, 0,
+      v_system_wallet, 0, 'debt-wd-sys:' || gen_random_uuid()
+    );
+  end if;
+  insert into public.wallet_transactions (
+    user_id, tx_type, amount_idr, escrow_delta_idr,
+    balance_after_idr, escrow_after_idr, idempotency_key
+  ) values (
+    p_user_id, 'credit_settle', -v_pay, 0,
+    v_wallet, v_escrow, 'debt-wd:' || gen_random_uuid()
+  );
+end;
+$$;
+
+-- COD debt pre-check now uses the shared remaining limit.
+create or replace function public.claim_job(
+  p_job_id uuid,
+  p_idem_key text default null
+)
+returns table (job_id uuid, status text, agreed_price_idr bigint)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_job public.micro_jobs%rowtype;
+  v_amount bigint;
+  v_active int;
+  v_fee bigint;
+  v_key text := coalesce(nullif(p_idem_key, ''), 'claim:' || p_job_id::text || ':' || coalesce((select auth.uid())::text, 'anon'));
+begin
+  if v_uid is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  if public._setting_bool('kill_claims', false) then
+    raise exception 'JJ503 CLAIMS_PAUSED' using errcode = 'P0001';
+  end if;
+
+  select * into v_job from public.micro_jobs where id = p_job_id for update;
+  if not found then
+    raise exception 'JJ404 JOB_NOT_FOUND' using errcode = 'P0001';
+  end if;
+
+  if v_job.solver_id = v_uid and v_job.status in ('funded','in_progress','submitted','disputed','completed') then
+    return query select v_job.id, v_job.status, coalesce(v_job.agreed_price_idr, v_job.price_idr);
+    return;
+  end if;
+  if v_job.requester_id = v_uid then
+    raise exception 'JJ400 CANNOT_CLAIM_OWN_JOB' using errcode = 'P0001';
+  end if;
+  if v_job.status not in ('open','negotiating') then
+    raise exception 'JJ410 JOB_TAKEN' using errcode = 'P0001';
+  end if;
+
+  if exists (
+    select 1 from public.user_accounts
+    where user_id = v_uid and suspended_until is not null and suspended_until > now()
+  ) then
+    raise exception 'JJ403 ACCOUNT_SUSPENDED' using errcode = 'P0001';
+  end if;
+
+  select count(*) into v_active
+  from public.micro_jobs m
+  where m.solver_id = v_uid and m.status in ('funded','in_progress');
+  if v_active >= 2 then
+    raise exception 'JJ429 TOO_MANY_ACTIVE_JOBS' using errcode = 'P0001';
+  end if;
+
+  v_amount := coalesce(v_job.agreed_price_idr, v_job.price_idr);
+
+  if v_job.payment_method = 'cod' then
+    if not public._cod_eligible(v_uid) then
+      raise exception 'JJ403 COD_NOT_ELIGIBLE' using errcode = 'P0001';
+    end if;
+    if v_amount < public._setting_int('cod_min_idr', 10000)
+       or v_amount > public._setting_int('cod_max_idr', 500000) then
+      raise exception 'JJ400 COD_AMOUNT' using errcode = 'P0001';
+    end if;
+    v_fee := greatest(
+      (v_amount * public._setting_int('cod_commission_pct', 10)) / 100,
+      public._setting_int('cod_commission_min_idr', 0)
+    );
+    if v_fee > public._credit_remaining(v_uid) then
+      raise exception 'JJ402 COD_DEBT_LIMIT' using errcode = 'P0001';
+    end if;
+
+    update public.micro_jobs
+    set status = 'in_progress', solver_id = v_uid, agreed_price_idr = v_amount,
+        funded_at = now(), started_at = now()
+    where id = p_job_id;
+
+    perform public._notify(
+      v_job.requester_id,
+      'job_claimed',
+      jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'solver_id', v_uid, 'method', 'cod')
+    );
+    perform public._notify(
+      v_uid,
+      'job_funded',
+      jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'method', 'cod')
+    );
+
+    return query select p_job_id, 'in_progress'::text, v_amount;
+    return;
+  end if;
+
+  update public.micro_jobs
+  set status = 'funded', solver_id = v_uid, agreed_price_idr = v_amount, funded_at = now()
+  where id = p_job_id;
+
+  perform public._lock_escrow(p_job_id, v_uid, v_job.requester_id, v_amount, v_key);
+
+  perform public._notify(
+    v_job.requester_id,
+    'job_claimed',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'solver_id', v_uid)
+  );
+  perform public._notify(
+    v_uid,
+    'job_funded',
+    jsonb_build_object('job_id', p_job_id, 'title', v_job.title, 'escrow_idr', v_amount)
+  );
+
+  return query select p_job_id, 'funded'::text, v_amount;
+end;
+$$;
+-- ============================================================================
+-- 20261211000900_proof_file_name.sql
+-- Original proof file name for friendly display.
+-- ============================================================================
+alter table public.job_proofs
+  add column if not exists file_name text
+    check (file_name is null or char_length(file_name) <= 200);
 
 commit;
 

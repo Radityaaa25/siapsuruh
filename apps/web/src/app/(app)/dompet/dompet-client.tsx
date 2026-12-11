@@ -69,6 +69,45 @@ export function DompetClient() {
             </div>
           </div>
 
+          {state.creditLimit > 0 || state.creditDebt > 0 || state.codDebt > 0 ? (
+            <Card className="card--pad">
+              <div className="card-head">
+                <h2>Limit &amp; Utang</h2>
+                <Badge variant="info" icon="bolt">
+                  Tanpa top-up
+                </Badge>
+              </div>
+              <div className="row--between small">
+                <span className="muted">Sisa limit</span>
+                <strong>
+                  {formatRupiah(state.creditRemaining)} / {formatRupiah(state.creditLimit)}
+                </strong>
+              </div>
+              <div className="progress mt-8">
+                <span
+                  style={{
+                    width: `${
+                      state.creditLimit > 0
+                        ? Math.min(100, (state.creditRemaining / state.creditLimit) * 100)
+                        : 0
+                    }%`,
+                  }}
+                />
+              </div>
+              <div className="row--between small mt-12">
+                <span className="muted">Utang COD (komisi)</span>
+                <strong>{formatRupiah(state.codDebt)}</strong>
+              </div>
+              <div className="row--between small mt-8">
+                <span className="muted">Utang kredit escrow</span>
+                <strong>{formatRupiah(state.creditDebt)}</strong>
+              </div>
+              <p className="tiny mt-8">
+                Utang dipotong otomatis saat saldo/poin masuk. Isi saldo untuk mengurangi utang.
+              </p>
+            </Card>
+          ) : null}
+
           <div className="points-hero">
             <div className="row--between">
               <div>
@@ -181,11 +220,11 @@ export function DompetClient() {
             <div className="stack-sm">
               <div className="row gap-10">
                 <Badge variant="info">1</Badge>
-                <span className="small">Dana Peminta dikunci saat tugas diambil Pengerja.</span>
+                <span className="small">Dana Requester dikunci saat tugas diambil Solver.</span>
               </div>
               <div className="row gap-10">
                 <Badge variant="info">2</Badge>
-                <span className="small">Dana tetap aman sampai Peminta konfirmasi selesai.</span>
+                <span className="small">Dana tetap aman sampai Requester konfirmasi selesai.</span>
               </div>
               <div className="row gap-10">
                 <Badge variant="info">3</Badge>

@@ -18,6 +18,7 @@ export type AccountRow = {
   wallet_balance_idr: Idr;
   escrow_balance_idr: Idr;
   reward_points: number;
+  cod_debt_idr: Idr;
 };
 
 export type JobRow = {
@@ -35,6 +36,8 @@ export type JobRow = {
   ai_checklist: ChecklistRow[] | null;
   checklist_state: ChecklistRow[] | null;
   ai_meta: { estimatedMinutes?: number; skills?: string[] } | null;
+  payment_method: "escrow" | "cod";
+  commission_idr: Idr;
   status: string;
   created_at: string;
   submitted_at: string | null;

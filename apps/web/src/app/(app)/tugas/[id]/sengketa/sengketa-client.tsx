@@ -16,12 +16,12 @@ const REASONS = [
   },
   {
     id: "pengerja-tidak-datang",
-    title: "Pengerja tidak datang setelah check-in",
-    sub: "Pengerja berhenti merespons",
+    title: "Solver tidak datang setelah check-in",
+    sub: "Solver berhenti merespons",
   },
   {
     id: "peminta-tidak-merespons",
-    title: "Peminta tidak merespons revisi",
+    title: "Requester tidak merespons revisi",
     sub: "Revisi wajar tidak ditanggapi",
   },
   { id: "lainnya", title: "Lainnya", sub: "Jelaskan di kronologi di bawah" },
@@ -149,7 +149,7 @@ export function SengketaClient() {
       <div className="grid-2--even mb-16">
         <Card className="card--pad">
           <div className="card-head">
-            <h2 style={{ fontSize: 14 }}>Bukti Peminta</h2>
+            <h2 style={{ fontSize: 14 }}>Bukti Requester</h2>
             <Badge variant="outline">Milikmu</Badge>
           </div>
           <button
@@ -169,7 +169,7 @@ export function SengketaClient() {
         </Card>
         <Card className="card--pad">
           <div className="card-head">
-            <h2 style={{ fontSize: 14 }}>Bukti Pengerja</h2>
+            <h2 style={{ fontSize: 14 }}>Bukti Solver</h2>
             <Badge variant="outline">Dari {job.poster.name}</Badge>
           </div>
           <div className="photo-thumb" style={{ minHeight: 110 }}>
@@ -186,19 +186,19 @@ export function SengketaClient() {
         <div className="stack-sm">
           <div className="row--between">
             <span className="small">
-              <strong>Release</strong> penuh 100% ke Pengerja
+              <strong>Release</strong> penuh 100% ke Solver
             </span>
             <strong className="small">{formatRupiah(job.price)}</strong>
           </div>
           <div className="row--between">
             <span className="small">
-              <strong>Refund</strong> penuh 100% ke Peminta
+              <strong>Refund</strong> penuh 100% ke Requester
             </span>
             <strong className="small">{formatRupiah(job.price)}</strong>
           </div>
           <div className="row--between">
             <span className="small">
-              <strong>Split</strong> 60% Pengerja • 40% Peminta
+              <strong>Split</strong> 60% Solver • 40% Requester
             </span>
             <strong className="small">
               {formatRupiah(Math.round(job.price * 0.6))} /{" "}

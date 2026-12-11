@@ -34,7 +34,7 @@ export function PetaClient() {
   const filterRef = useRef<HTMLDivElement>(null);
   const autoOpenedRef = useRef(false);
 
-  const [radius, setRadius] = useState("2 km");
+  const [radius, setRadius] = useState("5 km");
   const [mode, setMode] = useState<Mode>("offline");
   const [category, setCategory] = useState("semua");
   const [filtersOpen, setFiltersOpen] = useState(false);
