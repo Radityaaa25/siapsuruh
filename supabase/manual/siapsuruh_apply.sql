@@ -4100,50 +4100,87 @@ alter table public.job_proofs
     check (file_name is null or char_length(file_name) <= 200);
 
 -- ============================================================================
--- Security hardening
+-- Security hardening (guarded, safe to re-run)
 -- ============================================================================
-revoke all on function public._cod_eligible(uuid) from public, anon, authenticated;
-revoke all on function public._settle_cod_debt(uuid, bigint) from public, anon, authenticated;
-revoke all on function public._settle_cod_debt_from_wallet(uuid) from public, anon, authenticated;
-revoke all on function public._complete_cod(uuid) from public, anon, authenticated;
-revoke all on function public._lock_escrow(uuid, uuid, uuid, bigint, text) from public, anon, authenticated;
-revoke all on function public._release_escrow(uuid, text) from public, anon, authenticated;
-revoke all on function public._refund_escrow(uuid, text, bigint) from public, anon, authenticated;
-revoke all on function public._credit_limit(uuid) from public, anon, authenticated;
-revoke all on function public._credit_remaining(uuid) from public, anon, authenticated;
-
-revoke all on function public.internal_mark_payment_paid(text, text, jsonb) from public, anon, authenticated;
-revoke all on function public.internal_mark_payment_failed(text, text, jsonb) from public, anon, authenticated;
-grant execute on function public.internal_mark_payment_paid(text, text, jsonb) to service_role;
-grant execute on function public.internal_mark_payment_failed(text, text, jsonb) to service_role;
-
-revoke all on table public.payments from anon;
-revoke insert, update, delete on table public.payments from authenticated;
-grant select on table public.payments to authenticated;
-
-create or replace function public.is_job_bidder(p_job_id uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1
-    from public.job_offers o
-    where o.job_id = p_job_id
-      and o.solver_id = (select auth.uid())
-      and o.status = 'pending'
-  );
+do $$
+declare
+  sig text;
+begin
+  foreach sig in array array[
+    'public._cod_eligible(uuid)',
+    'public._settle_cod_debt(uuid,bigint)',
+    'public._settle_cod_debt_from_wallet(uuid)',
+    'public._complete_cod(uuid)',
+    'public._lock_escrow(uuid,uuid,uuid,bigint,text)',
+    'public._release_escrow(uuid,text)',
+    'public._refund_escrow(uuid,text,bigint)',
+    'public._credit_limit(uuid)',
+    'public._credit_remaining(uuid)'
+  ] loop
+    if to_regprocedure(sig) is not null then
+      execute format('revoke all on function %s from public, anon, authenticated', sig);
+    end if;
+  end loop;
+end;
 $$;
 
-revoke all on function public.is_job_bidder(uuid) from public, anon;
-grant execute on function public.is_job_bidder(uuid) to authenticated;
+do $$
+begin
+  if to_regprocedure('public.internal_mark_payment_paid(text,text,jsonb)') is not null then
+    execute 'revoke all on function public.internal_mark_payment_paid(text, text, jsonb) from public, anon, authenticated';
+    execute 'grant execute on function public.internal_mark_payment_paid(text, text, jsonb) to service_role';
+  end if;
+  if to_regprocedure('public.internal_mark_payment_failed(text,text,jsonb)') is not null then
+    execute 'revoke all on function public.internal_mark_payment_failed(text, text, jsonb) from public, anon, authenticated';
+    execute 'grant execute on function public.internal_mark_payment_failed(text, text, jsonb) to service_role';
+  end if;
+end;
+$$;
 
-drop policy if exists app_settings_read on public.app_settings;
-create policy app_settings_read on public.app_settings
-  for select to authenticated
-  using (public.is_admin());
+do $$
+begin
+  if to_regclass('public.payments') is not null then
+    execute 'revoke all on table public.payments from anon';
+    execute 'revoke insert, update, delete on table public.payments from authenticated';
+    execute 'grant select on table public.payments to authenticated';
+  end if;
+end;
+$$;
+
+do $$
+begin
+  if to_regprocedure('public.is_job_bidder(uuid)') is not null then
+    execute $fn$
+      create or replace function public.is_job_bidder(p_job_id uuid)
+      returns boolean
+      language sql
+      stable
+      security definer
+      set search_path = ''
+      as $body$
+        select exists (
+          select 1
+          from public.job_offers o
+          where o.job_id = p_job_id
+            and o.solver_id = (select auth.uid())
+            and o.status = 'pending'
+        );
+      $body$;
+    $fn$;
+    execute 'revoke all on function public.is_job_bidder(uuid) from public, anon';
+    execute 'grant execute on function public.is_job_bidder(uuid) to authenticated';
+  end if;
+end;
+$$;
+
+do $$
+begin
+  if to_regclass('public.app_settings') is not null then
+    execute 'drop policy if exists app_settings_read on public.app_settings';
+    execute 'create policy app_settings_read on public.app_settings for select to authenticated using (public.is_admin())';
+  end if;
+end;
+$$;
 
 do $$
 begin
