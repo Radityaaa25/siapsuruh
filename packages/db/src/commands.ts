@@ -95,6 +95,20 @@ export async function addJobProof(
   if (error) throw new Error(error.message);
 }
 
+export async function updateProfile(
+  client: SupabaseClient,
+  userId: string,
+  patch: { fullName?: string; bio?: string; avatarUrl?: string },
+) {
+  const update: Record<string, string> = {};
+  if (patch.fullName !== undefined) update.full_name = patch.fullName;
+  if (patch.bio !== undefined) update.bio = patch.bio;
+  if (patch.avatarUrl !== undefined) update.avatar_url = patch.avatarUrl;
+  if (Object.keys(update).length === 0) return;
+  const { error } = await client.from("user_profiles").update(update).eq("id", userId);
+  if (error) throw new Error(error.message);
+}
+
 export async function sendJobMessage(
   client: SupabaseClient,
   jobId: string,

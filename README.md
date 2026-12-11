@@ -116,4 +116,4 @@ Pengembangan dilakukan per-fase di branch terpisah.
 - [x] Dua lokasi (pickup + tujuan), bukti di tiap titik, alamat lengkap + link Google Maps.
 - [x] Foto di chat.
 - [x] Optimasi performa (realtime berfilter, pagination feed).
-- [ ] Fitur profil.
+- [x] Fitur profil.

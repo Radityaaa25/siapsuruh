@@ -16,6 +16,7 @@ import {
   submitJob as submitJobRpc,
   submitOffer as submitOfferRpc,
   submitReview as submitReviewRpc,
+  updateProfile as updateProfileRpc,
 } from "@siapsuruh/db/commands";
 import type { NearbyCursor } from "@siapsuruh/db/queries";
 import type { AiPreview, JobCategory, JobStatus, JobStop } from "@siapsuruh/validators";
@@ -105,6 +106,8 @@ type DemoContextValue = {
   openDispute: (jobId: string, reason: string, chronology: string) => Promise<void>;
   requestRevision: (jobId: string, note: string) => Promise<void>;
   submitReview: (jobId: string, rating: number, comment?: string) => Promise<void>;
+  updateProfile: (patch: { name?: string; bio?: string }) => Promise<void>;
+  uploadAvatar: (file: File) => Promise<void>;
   topup: (amount: number) => void;
   redeem: (points: number) => Promise<void>;
   markRead: (id: string) => Promise<void>;
@@ -980,6 +983,56 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [runRemote],
   );
 
+  const updateProfile = useCallback(
+    async (patch: { name?: string; bio?: string }) => {
+      const ctx = remoteContext();
+      if (ctx) {
+        await updateProfileRpc(ctx.client, ctx.id, { fullName: patch.name, bio: patch.bio });
+        await refreshRemote();
+        return;
+      }
+      setState((prev) => {
+        const name = patch.name?.trim() || prev.profile.name;
+        return {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            name,
+            initials: name
+              .split(" ")
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((part) => part[0]?.toUpperCase() ?? "")
+              .join(""),
+            bio: patch.bio ?? prev.profile.bio,
+          },
+        };
+      });
+    },
+    [remoteContext, refreshRemote],
+  );
+
+  const uploadAvatar = useCallback(
+    async (file: File) => {
+      const ctx = remoteContext();
+      if (ctx) {
+        const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+        const path = `${ctx.id}/avatar-${Date.now()}.${ext}`;
+        const upload = await ctx.client.storage
+          .from("avatars")
+          .upload(path, file, { contentType: file.type, upsert: false });
+        if (upload.error) throw new Error(upload.error.message);
+        const { data } = ctx.client.storage.from("avatars").getPublicUrl(path);
+        await updateProfileRpc(ctx.client, ctx.id, { avatarUrl: data.publicUrl });
+        await refreshRemote();
+        return;
+      }
+      const url = `data:${file.type};base64,${await fileToBase64(file)}`;
+      setState((prev) => ({ ...prev, profile: { ...prev.profile, avatarUrl: url } }));
+    },
+    [remoteContext, refreshRemote],
+  );
+
   const topup = useCallback(
     (amount: number) => {
       if (remoteContext()) {
@@ -1141,6 +1194,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       openDispute,
       requestRevision,
       submitReview,
+      updateProfile,
+      uploadAvatar,
       topup,
       redeem,
       markRead,
@@ -1176,6 +1231,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       openDispute,
       requestRevision,
       submitReview,
+      updateProfile,
+      uploadAvatar,
       topup,
       redeem,
       markRead,

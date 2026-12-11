@@ -10,6 +10,7 @@ import type {
   OfferRow,
   ProfileRow,
   ProofRow,
+  ReviewRow,
 } from "./types";
 
 function unwrap<T>(result: { data: T; error: { message: string } | null }): T {
@@ -217,6 +218,20 @@ export async function listJobStops(client: SupabaseClient, jobIds: string[]) {
   return unwrap(
     await client.rpc("job_stops_for", { p_job_ids: [...new Set(jobIds)] }),
   ) as JobStopRow[];
+}
+
+export async function listReviewsFor(client: SupabaseClient, userId: string) {
+  return (
+    unwrap(
+      await client
+        .from("job_reviews")
+        .select("id,job_id,reviewer_id,rating,comment,created_at")
+        .eq("reviewee_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(20)
+        .returns<ReviewRow[]>(),
+    ) ?? []
+  );
 }
 
 export type CreditSummary = {

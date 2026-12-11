@@ -92,6 +92,7 @@ export type LedgerEntry = {
 export type Profile = {
   name: string;
   initials: string;
+  avatarUrl?: string;
   area: string;
   bio: string;
   rating: number;
@@ -102,6 +103,17 @@ export type Profile = {
   skills: string[];
   completionRate: number;
   pointsToNext: string;
+  nextLevel?: { label: string; remaining: number; percent: number };
+};
+
+export type Review = {
+  id: string;
+  reviewerName: string;
+  reviewerInitials: string;
+  rating: number;
+  comment: string;
+  time: string;
+  jobTitle: string;
 };
 
 export type DraftPreview = {
@@ -130,6 +142,7 @@ export type DemoState = {
   ledger: LedgerEntry[];
   profile: Profile;
   draft: DraftPreview;
+  reviews?: Review[];
   lastPublishedId?: string;
   checkIn?: { jobId: string; at: string; accuracy: number };
 };

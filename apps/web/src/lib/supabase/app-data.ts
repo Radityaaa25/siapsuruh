@@ -16,6 +16,7 @@ import {
   listOpenOnlineJobs,
   listProfiles,
   listProofs,
+  listReviewsFor,
 } from "@siapsuruh/db/queries";
 import type {
   AccountRow,
@@ -28,6 +29,7 @@ import type {
   OfferRow,
   ProfileRow,
   ProofRow,
+  ReviewRow,
 } from "@siapsuruh/db/types";
 import type { JobCategory, JobMode, JobStatus } from "@siapsuruh/validators";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -41,6 +43,7 @@ import type {
   Notification,
   Offer,
   Profile,
+  Review,
 } from "@/lib/types";
 
 const TX_TITLE: Record<string, string> = {
@@ -122,23 +125,61 @@ function mapLevel(level: ProfileRow["level"] | undefined): Profile["level"] {
   return "Bronze";
 }
 
+function levelProgress(completed: number): NonNullable<Profile["nextLevel"]> {
+  const silverAt = 5;
+  const goldAt = 30;
+  if (completed < silverAt) {
+    return {
+      label: "Silver",
+      remaining: silverAt - completed,
+      percent: (completed / silverAt) * 100,
+    };
+  }
+  if (completed < goldAt) {
+    return {
+      label: "Gold",
+      remaining: goldAt - completed,
+      percent: ((completed - silverAt) / (goldAt - silverAt)) * 100,
+    };
+  }
+  return { label: "Level tertinggi", remaining: 0, percent: 100 };
+}
+
 function mapProfile(row: ProfileRow | null | undefined, userId: string): Profile {
   const name = row?.full_name ?? "Pengguna Siapsuruh";
   const rating =
     row?.avg_rating === null || row?.avg_rating === undefined ? 0 : num(row.avg_rating);
+  const completed = row?.completed_jobs ?? 0;
+  const reviews = row?.rating_count ?? 0;
+  const next = levelProgress(completed);
   return {
     name,
     initials: initials(name) || userId.slice(0, 2).toUpperCase(),
+    avatarUrl: row?.avatar_url ?? undefined,
     area: "Bandung",
     bio: row?.bio ?? "",
     rating: Number(rating.toFixed(1)),
-    reviews: row?.rating_count ?? 0,
-    completed: row?.completed_jobs ?? 0,
+    reviews,
+    completed,
     level: mapLevel(row?.level),
-    verified: false,
+    verified: reviews > 0 || completed > 0,
     skills: [],
     completionRate: 100,
-    pointsToNext: "Terus selesaikan tugas",
+    pointsToNext: next.remaining > 0 ? `${next.label} · ${next.remaining} tugas lagi` : next.label,
+    nextLevel: next,
+  };
+}
+
+function mapReview(row: ReviewRow, reviewer: ProfileRow | undefined, jobTitle: string): Review {
+  const name = reviewer?.full_name ?? "Pengguna";
+  return {
+    id: row.id,
+    reviewerName: name,
+    reviewerInitials: initials(name) || "PG",
+    rating: row.rating,
+    comment: row.comment ?? "",
+    time: timeAgo(row.created_at),
+    jobTitle,
   };
 }
 
@@ -473,6 +514,14 @@ export async function loadRemoteState(
   );
   const profileMap = new Map(profiles.map((row) => [row.id, row]));
 
+  const reviews = await listReviewsFor(client, userId);
+  const [reviewJobs, reviewProfiles] = await Promise.all([
+    listJobsByIds(client, [...new Set(reviews.map((row) => row.job_id))]),
+    listProfiles(client, [...new Set(reviews.map((row) => row.reviewer_id))]),
+  ]);
+  const reviewJobMap = new Map(reviewJobs.map((row) => [row.id, row.title]));
+  const reviewProfileMap = new Map(reviewProfiles.map((row) => [row.id, row]));
+
   return {
     profile: mapProfile(profile, userId),
     balance: account ? num(account.wallet_balance_idr) : 0,
@@ -498,6 +547,13 @@ export async function loadRemoteState(
     chats: mapMessages(messages, userId, chatImages),
     notifications: notifications.map(mapNotification),
     ledger: ledger.map(mapLedger),
+    reviews: reviews.map((row) =>
+      mapReview(
+        row,
+        reviewProfileMap.get(row.reviewer_id),
+        reviewJobMap.get(row.job_id) ?? "Tugas",
+      ),
+    ),
   };
 }
 

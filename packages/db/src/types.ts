@@ -119,3 +119,12 @@ export type MessageRow = {
   image_path: string | null;
   created_at: string;
 };
+
+export type ReviewRow = {
+  id: string;
+  job_id: string;
+  reviewer_id: string;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+};
