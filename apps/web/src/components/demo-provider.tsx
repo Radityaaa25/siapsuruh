@@ -22,6 +22,7 @@ import {
   updateProfile as updateProfileRpc,
 } from "@siapsuruh/db/commands";
 import type { NearbyCursor } from "@siapsuruh/db/queries";
+import { Icon } from "@siapsuruh/ui";
 import type { AiPreview, JobCategory, JobStatus, JobStop } from "@siapsuruh/validators";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -1335,23 +1336,23 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   if (!ready) {
     return (
-      <div
-        style={{
-          minHeight: "100vh",
-          display: "grid",
-          placeItems: "center",
-          background: "var(--surface, #f6f7f9)",
-        }}
-      >
-        <div style={{ display: "grid", gap: 12, justifyItems: "center" }}>
-          <span
-            className="skeleton"
-            aria-hidden="true"
-            style={{ width: 56, height: 56, borderRadius: "50%" }}
-          />
-          <span className="tiny muted" role="status">
-            Memuat data akun…
+      <div className="app-loading" role="status" aria-live="polite">
+        <div className="app-loading-inner">
+          <span className="app-loading-logo">
+            <span className="app-loading-ring" aria-hidden="true" />
+            <span className="app-loading-mark" aria-hidden="true">
+              <Icon name="handshake" />
+            </span>
           </span>
+          <span className="app-loading-name">
+            <span>Siap</span>suruh
+          </span>
+          <span className="app-loading-dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="app-loading-text">Menyiapkan akunmu…</span>
         </div>
       </div>
     );
