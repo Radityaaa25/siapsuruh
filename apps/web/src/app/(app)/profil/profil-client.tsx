@@ -3,9 +3,11 @@
 import { Avatar, Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDemo } from "@/components/demo-provider";
+import { formatRupiah } from "@/lib/demo-data";
+import { CATEGORY_LABELS } from "@/lib/job-meta";
 import { getBrowserSupabase } from "@/lib/supabase/browser";
 import type { Review } from "@/lib/types";
 
@@ -40,8 +42,32 @@ export function ProfilClient() {
   const [bio, setBio] = useState(state.profile.bio);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const reviews = state.reviews?.length ? state.reviews : SAMPLE_REVIEWS;
+  const skills = useMemo(() => {
+    if (state.profile.skills.length) return state.profile.skills;
+    const set = new Set<string>();
+    for (const job of state.mine) {
+      if (job.status === "completed") set.add(CATEGORY_LABELS[job.category] ?? job.category);
+    }
+    return [...set].slice(0, 6);
+  }, [state.profile.skills, state.mine]);
+
+  async function shareProfile() {
+    const url = `${window.location.origin}/profil`;
+    const text = `Profil ${state.profile.name} di Siapsuruh — ${state.profile.rating}★`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Profil Siapsuruh", text, url }).catch(() => undefined);
+      } else {
+        await navigator.clipboard?.writeText(url);
+        toast.success("Tautan profil disalin.");
+      }
+    } catch {
+      toast.error("Gagal membagikan profil.");
+    }
+  }
 
   function openEditor() {
     setName(state.profile.name);
@@ -70,7 +96,9 @@ export function ProfilClient() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+    const okType =
+      /^image\/(jpeg|jpg|png|webp)$/i.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name);
+    if (!okType) {
       toast.error("Format foto harus JPG, PNG, atau WebP.");
       return;
     }
@@ -131,42 +159,60 @@ export function ProfilClient() {
         <div className="stack-lg">
           <Card className="card--pad">
             <div className="profile-head">
-              {state.profile.avatarUrl ? (
-                <span
-                  className="avatar avatar--xl"
-                  aria-hidden="true"
-                  style={{
-                    backgroundImage: `url(${state.profile.avatarUrl})`,
-                    backgroundSize: "cover",
-                    backgroundPosition: "center",
-                  }}
-                />
-              ) : (
-                <Avatar size="xl">{state.profile.initials}</Avatar>
-              )}
-              <label
-                className="avatar-upload"
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                disabled={uploading}
+                aria-label="Ganti foto profil"
                 style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: "50%",
-                  background: "var(--surface-container)",
-                  display: "grid",
-                  placeItems: "center",
-                  marginTop: -16,
+                  position: "relative",
+                  display: "block",
+                  margin: "0 auto",
+                  border: 0,
+                  padding: 0,
+                  background: "none",
                   cursor: uploading ? "default" : "pointer",
                 }}
-                aria-label="Ganti foto profil"
               >
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  hidden
-                  disabled={uploading}
-                  onChange={handleAvatar}
-                />
-                <Icon name={uploading ? "refresh" : "camera"} className="icon--sm" />
-              </label>
+                {state.profile.avatarUrl ? (
+                  <span
+                    className="avatar avatar--xl"
+                    aria-hidden="true"
+                    style={{
+                      backgroundImage: `url(${state.profile.avatarUrl})`,
+                      backgroundSize: "cover",
+                      backgroundPosition: "center",
+                    }}
+                  />
+                ) : (
+                  <Avatar size="xl">{state.profile.initials}</Avatar>
+                )}
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    right: 0,
+                    bottom: 4,
+                    width: 28,
+                    height: 28,
+                    borderRadius: "50%",
+                    background: "var(--primary-ink)",
+                    color: "#fff",
+                    display: "grid",
+                    placeItems: "center",
+                    border: "2px solid var(--surface, #fff)",
+                  }}
+                >
+                  <Icon name={uploading ? "refresh" : "camera"} className="icon--sm" />
+                </span>
+              </button>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/jpg"
+                hidden
+                onChange={handleAvatar}
+              />
               <div className="profile-name">{state.profile.name}</div>
               <div className="row gap-6 mt-4" style={{ justifyContent: "center" }}>
                 <Badge variant="silver" icon="star-fill">
@@ -182,22 +228,38 @@ export function ProfilClient() {
                   </Badge>
                 )}
               </div>
-              <div className="row gap-8 mt-8" style={{ justifyContent: "center" }}>
+              <div
+                className="row gap-8 mt-12"
+                style={{ justifyContent: "center", flexWrap: "wrap" }}
+              >
                 <Button variant="outline" size="sm" onClick={openEditor}>
                   <Icon name="edit" /> Edit profil
                 </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={uploading}
+                  onClick={() => avatarInputRef.current?.click()}
+                >
+                  <Icon name="camera" /> {uploading ? "Mengunggah…" : "Ubah foto"}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={shareProfile}>
+                  <Icon name="share" /> Bagikan
+                </Button>
               </div>
-              <p className="profile-bio">{state.profile.bio}</p>
-              <div
-                className="row gap-6 mt-12"
-                style={{ justifyContent: "center", flexWrap: "wrap" }}
-              >
-                {state.profile.skills.map((skill) => (
-                  <span className="skill-chip" key={skill}>
-                    {skill}
-                  </span>
-                ))}
-              </div>
+              <p className="profile-bio">{state.profile.bio || "Belum ada bio."}</p>
+              {skills.length ? (
+                <div
+                  className="row gap-6 mt-12"
+                  style={{ justifyContent: "center", flexWrap: "wrap" }}
+                >
+                  {skills.map((skill) => (
+                    <span className="skill-chip" key={skill}>
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               <div className="row gap-6 mt-12 tiny" style={{ justifyContent: "center" }}>
                 <Icon name="map-pin" className="icon--sm" /> Area aktif: {state.profile.area}
               </div>
@@ -238,6 +300,37 @@ export function ProfilClient() {
                   background: "var(--gold)",
                 }}
               />
+            </div>
+          </Card>
+
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>Ringkasan akun</h2>
+              <Badge variant="outline">{state.profile.completed} tugas selesai</Badge>
+            </div>
+            <div className="row--between small">
+              <span className="muted">Saldo dompet</span>
+              <strong>{formatRupiah(state.balance)}</strong>
+            </div>
+            <div className="row--between small mt-4">
+              <span className="muted">Dana di escrow</span>
+              <strong>{formatRupiah(state.escrow)}</strong>
+            </div>
+            <div className="row--between small mt-4">
+              <span className="muted">Poin</span>
+              <strong style={{ color: "var(--tier-gold)" }}>{state.points}</strong>
+            </div>
+            <div className="row gap-8 mt-12">
+              <Button asChild variant="outline" size="sm" className="grow">
+                <Link href="/dompet">
+                  <Icon name="wallet" /> Dompet
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="grow">
+                <Link href="/tugasku">
+                  <Icon name="clipboard" /> Tugasku
+                </Link>
+              </Button>
             </div>
           </Card>
 

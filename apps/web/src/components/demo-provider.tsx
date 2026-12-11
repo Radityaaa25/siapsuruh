@@ -1024,20 +1024,26 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const uploadAvatar = useCallback(
     async (file: File) => {
+      const ext =
+        file.type === "image/png" || file.name.toLowerCase().endsWith(".png")
+          ? "png"
+          : file.type === "image/webp" || file.name.toLowerCase().endsWith(".webp")
+            ? "webp"
+            : "jpg";
+      const mime = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
       const ctx = remoteContext();
       if (ctx) {
-        const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
         const path = `${ctx.id}/avatar-${Date.now()}.${ext}`;
         const upload = await ctx.client.storage
           .from("avatars")
-          .upload(path, file, { contentType: file.type, upsert: false });
+          .upload(path, file, { contentType: mime, upsert: false });
         if (upload.error) throw new Error(upload.error.message);
         const { data } = ctx.client.storage.from("avatars").getPublicUrl(path);
         await updateProfileRpc(ctx.client, ctx.id, { avatarUrl: data.publicUrl });
         await refreshRemote();
         return;
       }
-      const url = `data:${file.type};base64,${await fileToBase64(file)}`;
+      const url = `data:${mime};base64,${await fileToBase64(file)}`;
       setState((prev) => ({ ...prev, profile: { ...prev.profile, avatarUrl: url } }));
     },
     [remoteContext, refreshRemote],
