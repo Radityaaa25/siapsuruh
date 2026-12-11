@@ -116,5 +116,6 @@ export type MessageRow = {
   job_id: string;
   sender_id: string;
   body: string | null;
+  image_path: string | null;
   created_at: string;
 };

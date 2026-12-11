@@ -64,6 +64,7 @@ export type ChatMessage = {
   id: string;
   from: "me" | "them";
   text: string;
+  imageUrl?: string;
   time: string;
 };
 

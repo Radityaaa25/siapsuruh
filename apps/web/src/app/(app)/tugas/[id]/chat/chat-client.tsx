@@ -40,6 +40,7 @@ export function ChatClient() {
   const [sending, setSending] = useState(false);
   const [respondingId, setRespondingId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -97,6 +98,23 @@ export function ChatClient() {
       setSending(true);
       try {
         await sendMessage(id, text);
+        setText("");
+      } catch (error) {
+        toast.error(errorMessage(error));
+      } finally {
+        setSending(false);
+      }
+    })();
+  }
+
+  function handlePhoto(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    void (async () => {
+      setSending(true);
+      try {
+        await sendMessage(id, text, file);
         setText("");
       } catch (error) {
         toast.error(errorMessage(error));
@@ -179,7 +197,20 @@ export function ChatClient() {
                 {message.from === "me" ? state.profile.initials : otherInitials}
               </Avatar>
               <div>
-                <div className="msg-bubble">{message.text}</div>
+                <div className="msg-bubble">
+                  {message.imageUrl ? (
+                    <img
+                      src={message.imageUrl}
+                      alt="Foto chat"
+                      style={{ maxWidth: 220, borderRadius: 10, display: "block" }}
+                    />
+                  ) : null}
+                  {message.text ? (
+                    <span style={{ display: message.imageUrl ? "block" : undefined }}>
+                      {message.text}
+                    </span>
+                  ) : null}
+                </div>
                 <div className="msg-time">{message.time}</div>
               </div>
             </div>
@@ -189,11 +220,13 @@ export function ChatClient() {
       </div>
 
       <form className="chat-composer mt-12" onSubmit={submit}>
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={handlePhoto} />
         <button
           type="button"
           className="icon-btn icon-btn--plain"
           aria-label="Kirim foto"
-          onClick={() => toast.info("Ambil foto dari kamera (demo).")}
+          disabled={sending}
+          onClick={() => fileRef.current?.click()}
         >
           <Icon name="camera" />
         </button>

@@ -92,7 +92,7 @@ type DemoContextValue = {
   claimJob: (id: string) => Promise<Job | undefined>;
   makeOffer: (jobId: string, amount: number, message: string) => Promise<void>;
   respondOffer: (offerId: string, accept: boolean) => Promise<void>;
-  sendMessage: (jobId: string, text: string) => Promise<void>;
+  sendMessage: (jobId: string, text: string, file?: File) => Promise<void>;
   checkIn: (jobId: string, lat: number, lng: number, accuracy?: number) => Promise<void>;
   toggleChecklist: (jobId: string, itemId: string) => void;
   uploadProof: (jobId: string, file: File, stopId?: string) => Promise<void>;
@@ -168,6 +168,18 @@ function fileToBase64(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("Gagal membaca berkas."));
     reader.readAsDataURL(file);
   });
+}
+
+async function uploadChatPhoto(jobId: string, file: File): Promise<string> {
+  const data = await fileToBase64(file);
+  const response = await fetch("/api/chat/photo", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jobId, contentType: file.type, data }),
+  });
+  const json = (await response.json()) as { path?: string; error?: string };
+  if (!response.ok || !json.path) throw new Error(json.error ?? "Gagal mengunggah foto.");
+  return json.path;
 }
 
 export function DemoProvider({ children }: { children: ReactNode }) {
@@ -572,11 +584,24 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const sendMessage = useCallback(
-    async (jobId: string, text: string) => {
+    async (jobId: string, text: string, file?: File) => {
       const clean = text.trim();
-      if (!clean) return;
-      if (await runRemote((client, id) => sendJobMessage(client, jobId, id, clean))) return;
-      const mine: ChatMessage = { id: uid("msg"), from: "me", text: clean, time: nowTime() };
+      if (!clean && !file) return;
+      const ctx = remoteContext();
+      if (ctx) {
+        const imagePath = file ? await uploadChatPhoto(jobId, file) : undefined;
+        await sendJobMessage(ctx.client, jobId, ctx.id, clean, imagePath);
+        await refreshRemote();
+        return;
+      }
+      const imageUrl = file ? `data:${file.type};base64,${await fileToBase64(file)}` : undefined;
+      const mine: ChatMessage = {
+        id: uid("msg"),
+        from: "me",
+        text: clean,
+        imageUrl,
+        time: nowTime(),
+      };
       setState((prev) => ({
         ...prev,
         chats: { ...prev.chats, [jobId]: [...(prev.chats[jobId] ?? []), mine] },
@@ -595,7 +620,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         }));
       }, 900);
     },
-    [runRemote],
+    [remoteContext, refreshRemote],
   );
 
   const checkIn = useCallback(

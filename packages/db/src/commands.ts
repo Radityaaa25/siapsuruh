@@ -100,10 +100,14 @@ export async function sendJobMessage(
   jobId: string,
   senderId: string,
   body: string,
+  imagePath?: string,
 ) {
-  const { error } = await client
-    .from("job_messages")
-    .insert({ job_id: jobId, sender_id: senderId, body });
+  const { error } = await client.from("job_messages").insert({
+    job_id: jobId,
+    sender_id: senderId,
+    body: body.trim() ? body.trim() : null,
+    image_path: imagePath ?? null,
+  });
   if (error) throw new Error(error.message);
 }
 

@@ -322,7 +322,11 @@ function mapOffer(row: OfferRow): Offer {
   };
 }
 
-function mapMessages(rows: MessageRow[], userId: string): Record<string, ChatMessage[]> {
+function mapMessages(
+  rows: MessageRow[],
+  userId: string,
+  signedUrls: Map<string, string>,
+): Record<string, ChatMessage[]> {
   const chats: Record<string, ChatMessage[]> = {};
   for (const row of rows) {
     const list = chats[row.job_id] ?? [];
@@ -330,11 +334,30 @@ function mapMessages(rows: MessageRow[], userId: string): Record<string, ChatMes
       id: row.id,
       from: row.sender_id === userId ? "me" : "them",
       text: row.body ?? "",
+      imageUrl: row.image_path ? signedUrls.get(row.image_path) : undefined,
       time: clockTime(row.created_at),
     });
     chats[row.job_id] = list;
   }
   return chats;
+}
+
+async function signChatImages(
+  client: SupabaseClient,
+  messages: MessageRow[],
+): Promise<Map<string, string>> {
+  const paths = [...new Set(messages.map((row) => row.image_path).filter(Boolean))] as string[];
+  if (paths.length === 0) return new Map();
+  try {
+    const { data } = await client.storage.from("chat").createSignedUrls(paths, 3600);
+    const map = new Map<string, string>();
+    for (const item of data ?? []) {
+      if (item.signedUrl && item.path) map.set(item.path, item.signedUrl);
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
 }
 
 export async function loadRemoteState(
@@ -380,6 +403,7 @@ export async function loadRemoteState(
     listProofs(client, allJobIds),
     listJobStops(client, allJobIds),
   ]);
+  const chatImages = await signChatImages(client, messages);
   const proofMap = new Map<string, JobProof[]>();
   for (const proof of proofs) {
     const list = proofMap.get(proof.job_id) ?? [];
@@ -443,7 +467,7 @@ export async function loadRemoteState(
       });
     }),
     offers: offers.map(mapOffer),
-    chats: mapMessages(messages, userId),
+    chats: mapMessages(messages, userId, chatImages),
     notifications: notifications.map(mapNotification),
     ledger: ledger.map(mapLedger),
   };

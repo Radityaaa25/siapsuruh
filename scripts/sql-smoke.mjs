@@ -632,6 +632,26 @@ async function main() {
   await q("reset role");
   assert("route submit after destination proof", routeSubmit.s, "submitted");
 
+  // --- Fase 4: chat photos bucket + image messages
+  const chatBucket = await one(
+    "select public, file_size_limit from storage.buckets where id = 'chat'",
+  );
+  assert(
+    "chat bucket private",
+    [chatBucket.public, Number(chatBucket.file_size_limit)],
+    [false, 8388608],
+  );
+
+  await setActor(routeReq);
+  await q("reset role");
+  await q("set role authenticated");
+  const chatMsg = await one(
+    "insert into public.job_messages (job_id, sender_id, body, image_path) values ($1, $2, $3, $4) returning image_path",
+    [routeJob, routeReq, "lihat ini", `${routeJob}/chat.jpg`],
+  );
+  await q("reset role");
+  assert("chat message stores image path", chatMsg.image_path, `${routeJob}/chat.jpg`);
+
   // --- privilege hardening: money-moving RPCs are server-only
   const acl = await one(
     `select

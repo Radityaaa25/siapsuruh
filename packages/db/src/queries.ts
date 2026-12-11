@@ -167,7 +167,7 @@ export async function listMessages(client: SupabaseClient, jobIds: string[]) {
     unwrap(
       await client
         .from("job_messages")
-        .select("id,job_id,sender_id,body,created_at")
+        .select("id,job_id,sender_id,body,image_path,created_at")
         .in("job_id", jobIds)
         .order("created_at", { ascending: true })
         .limit(500)
