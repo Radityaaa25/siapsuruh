@@ -1,11 +1,18 @@
 import { analyzeTask } from "@siapsuruh/ai";
 import { AnalyzeInput } from "@siapsuruh/validators";
 import { NextResponse } from "next/server";
+import { guard, oversize } from "@/lib/http-guard";
 import { getServerSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const limited = guard(request, "analyze", 20, 60_000);
+  if (limited) return limited;
+  if (oversize(request, 16_000)) {
+    return NextResponse.json({ error: "Teks terlalu panjang." }, { status: 413 });
+  }
+
   const supabase = await getServerSupabase();
   if (supabase) {
     const {

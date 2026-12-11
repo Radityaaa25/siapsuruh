@@ -1,10 +1,12 @@
 import { createAdminSupabase } from "@siapsuruh/db";
 import { NextResponse } from "next/server";
+import { guard, oversize, UUID_RE } from "@/lib/http-guard";
 import { getServerSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
 const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_BODY = 36 * 1024 * 1024;
 const WORKABLE = new Set(["funded", "in_progress", "submitted"]);
 const EXT: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -13,6 +15,12 @@ const EXT: Record<string, string> = {
 };
 
 export async function POST(request: Request) {
+  const limited = guard(request, "proof", 20, 600_000);
+  if (limited) return limited;
+  if (oversize(request, MAX_BODY)) {
+    return NextResponse.json({ error: "Ukuran bukti melebihi batas." }, { status: 413 });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -28,7 +36,7 @@ export async function POST(request: Request) {
   };
   const contentType = input.contentType ?? "";
   const extension = EXT[contentType];
-  if (!input.jobId || !input.data || !extension) {
+  if (!input.jobId || !UUID_RE.test(input.jobId) || !input.data || !extension) {
     return NextResponse.json(
       { error: "Format bukti tidak didukung (JPG/PNG/WebP)." },
       { status: 422 },

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import { prefilterSafety } from "@siapsuruh/ai";
 import { createAdminSupabase } from "@siapsuruh/db";
 import { PublishJob } from "@siapsuruh/validators";
 import { NextResponse } from "next/server";
+import { guard, oversize } from "@/lib/http-guard";
 import { rewardPoints } from "@/lib/job-meta";
 import { getServerSupabase } from "@/lib/supabase/server";
 
@@ -11,8 +13,15 @@ const DEFAULT_LAT = -6.9;
 const DEFAULT_LNG = 107.6;
 const PROMPT_VERSION = "v3.1";
 const POLICY_VERSION = "2026-12-b";
+const MAX_BODY = 12 * 1024 * 1024;
 
 export async function POST(request: Request) {
+  const limited = guard(request, "publish", 10, 600_000);
+  if (limited) return limited;
+  if (oversize(request, MAX_BODY)) {
+    return NextResponse.json({ error: "Ukuran unggahan tugas melebihi batas." }, { status: 413 });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -51,6 +60,14 @@ export async function POST(request: Request) {
     );
   }
   const job = parsed.data;
+
+  const prefilter = prefilterSafety(job.description);
+  if (!prefilter.ok) {
+    return NextResponse.json(
+      { error: prefilter.reason ?? "Permintaan ini tidak diizinkan." },
+      { status: 422 },
+    );
+  }
 
   const supabase = await getServerSupabase();
   const {
@@ -108,6 +125,7 @@ export async function POST(request: Request) {
 
   const safety = job.aiPreview?.safety;
   const injection = (safety?.categories ?? []).some((item) => /inject/i.test(item));
+  const isSafe = safety?.ok ?? false;
   const publish = await admin.rpc("internal_publish_job", {
     p_job_id: jobId,
     p_final: {
@@ -120,11 +138,11 @@ export async function POST(request: Request) {
       checklist: job.checklist,
     },
     p_safety: {
-      is_safe: safety?.ok ?? true,
-      needs_manual_review: safety ? !safety.ok : false,
+      is_safe: isSafe,
+      needs_manual_review: !isSafe,
       injection_suspected: injection,
     },
-    p_audit: { ...auditBase, decision: "ok", injection_suspected: injection },
+    p_audit: { ...auditBase, decision: isSafe ? "ok" : "review", injection_suspected: injection },
   });
   if (publish.error) {
     return NextResponse.json({ error: publish.error.message }, { status: 400 });

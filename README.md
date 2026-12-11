@@ -18,18 +18,18 @@ Monorepo berbasis **pnpm workspace + Turborepo**. Aplikasi utama (Next.js 16) me
 
 ## Struktur monorepo
 
-| Path | Isi |
-| --- | --- |
-| `apps/web` | Aplikasi utama (Next.js 16, App Router) — feed, tugas, chat, dompet, profil. |
-| `apps/landing` | Situs statis (landing, legal, waitlist), tanpa Supabase. |
-| `apps/admin` | Portal admin (Supabase public key saja). |
-| `packages/db` | Skema, query, command, dan tipe Supabase (`@siapsuruh/db`). |
-| `packages/ui` | Komponen + style bersama (`@siapsuruh/ui`). |
-| `packages/ai` | Pipeline AI (analisis deskripsi). |
-| `packages/validators` | Skema validasi Zod bersama. |
-| `packages/config` | Konfigurasi bersama (TS, dsb). |
-| `scripts/sql-smoke.mjs` | Uji SQL end-to-end pakai PGlite. |
-| `supabase/` | Migrasi, seed, dan skrip apply manual. |
+| Path                    | Isi                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| `apps/web`              | Aplikasi utama (Next.js 16, App Router) — feed, tugas, chat, dompet, profil. |
+| `apps/landing`          | Situs statis (landing, legal, waitlist), tanpa Supabase.                     |
+| `apps/admin`            | Portal admin (Supabase public key saja).                                     |
+| `packages/db`           | Skema, query, command, dan tipe Supabase (`@siapsuruh/db`).                  |
+| `packages/ui`           | Komponen + style bersama (`@siapsuruh/ui`).                                  |
+| `packages/ai`           | Pipeline AI (analisis deskripsi).                                            |
+| `packages/validators`   | Skema validasi Zod bersama.                                                  |
+| `packages/config`       | Konfigurasi bersama (TS, dsb).                                               |
+| `scripts/sql-smoke.mjs` | Uji SQL end-to-end pakai PGlite.                                             |
+| `supabase/`             | Migrasi, seed, dan skrip apply manual.                                       |
 
 ## Prasyarat
 
@@ -111,7 +111,7 @@ Pengembangan dilakukan per-fase di branch terpisah.
 
 - [x] Alur end-to-end dasar (post → AI → publish → offer/claim → escrow/COD → check-in → bukti → review → selesai → sengketa).
 - [x] Negosiasi + chat + notifikasi realtime + limit kredit per akun.
-- [ ] Hardening keamanan (revoke fungsi uang, rate limit, validasi input).
+- [x] Hardening keamanan (revoke fungsi uang, rate limit, validasi input).
 - [ ] Perbaikan lifecycle core (identitas party, aksi async/rollback, guard status).
 - [ ] Dua lokasi (pickup + tujuan), bukti di tiap titik, alamat lengkap + link Google Maps.
 - [ ] Foto di chat.

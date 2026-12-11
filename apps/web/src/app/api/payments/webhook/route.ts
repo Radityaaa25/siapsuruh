@@ -40,6 +40,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Layanan pembayaran belum dikonfigurasi." }, { status: 503 });
   }
 
+  const payment = await admin
+    .from("payments")
+    .select("amount_idr")
+    .eq("order_id", body.order_id)
+    .maybeSingle<{ amount_idr: number }>();
+  if (payment.error) {
+    return NextResponse.json({ error: payment.error.message }, { status: 400 });
+  }
+  if (!payment.data) {
+    return NextResponse.json({ error: "Pembayaran tidak ditemukan." }, { status: 404 });
+  }
+  if (Number(body.gross_amount) !== payment.data.amount_idr) {
+    return NextResponse.json({ error: "Nominal pembayaran tidak cocok." }, { status: 400 });
+  }
+
   const rawPayload = {
     transaction_status: body.transaction_status,
     fraud_status: body.fraud_status,

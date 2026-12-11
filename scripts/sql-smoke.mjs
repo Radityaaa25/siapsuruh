@@ -430,7 +430,6 @@ async function main() {
   await setActor(solver);
   const feed = await q("select * from public.nearby_jobs(-6.9, 107.6, 2000)");
   const feedIds = feed.rows.map((row) => row.id);
-  assert("nearby feed keeps bid job", feedIds.includes(job4), true);
   assert(
     "nearby feed job",
     [feedIds.includes(job5), feed.rows.find((row) => row.id === job5)?.job_mode],
@@ -467,6 +466,13 @@ async function main() {
     await countAs(solver, "aal1", "micro_jobs", `where id = '${negJob}'`),
     1,
   );
+  const negFeed = await asRole(
+    solver,
+    "aal1",
+    "select count(*)::int as n from public.nearby_jobs(-6.9, 107.6, 2000) where id = $1",
+    [negJob],
+  );
+  assert("nearby feed keeps pending bid job", negFeed.n, 1);
   assert(
     "outsider blocked from negotiating job",
     await countAs(outsider, "aal1", "micro_jobs", `where id = '${negJob}'`),
@@ -523,6 +529,20 @@ async function main() {
   }
   assert("anon denied job select", anonDenied, true);
   await q("reset role");
+
+  // --- privilege hardening: money-moving RPCs are server-only
+  const acl = await one(
+    `select
+       has_function_privilege('authenticated', 'public.internal_mark_payment_paid(text,text,jsonb)', 'execute') as pay_auth,
+       has_function_privilege('anon', 'public.internal_mark_payment_paid(text,text,jsonb)', 'execute') as pay_anon,
+       has_function_privilege('authenticated', 'public._settle_cod_debt(uuid,bigint)', 'execute') as settle_auth,
+       has_function_privilege('service_role', 'public.internal_mark_payment_paid(text,text,jsonb)', 'execute') as pay_service`,
+  );
+  assert(
+    "money RPCs locked to service role",
+    [acl.pay_auth, acl.pay_anon, acl.settle_auth, acl.pay_service],
+    [false, false, false, true],
+  );
 
   // --- per-account credit line (fund/claim without top-up)
   const creditUser = await createUser("credit@example.com", "Kredit Bintang");

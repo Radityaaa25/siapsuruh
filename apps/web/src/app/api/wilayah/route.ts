@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { guard } from "@/lib/http-guard";
 
 export const runtime = "nodejs";
 
@@ -37,6 +38,9 @@ async function fetchRegions(url: string) {
 }
 
 export async function GET(request: Request) {
+  const limited = guard(request, "wilayah", 60, 60_000);
+  if (limited) return limited;
+
   const url = new URL(request.url);
   const level = url.searchParams.get("level") ?? "provinces";
 

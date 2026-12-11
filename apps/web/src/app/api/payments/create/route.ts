@@ -1,11 +1,15 @@
 import { createAdminSupabase } from "@siapsuruh/db";
 import { NextResponse } from "next/server";
+import { guard, UUID_RE } from "@/lib/http-guard";
 import { createSnapTransaction, midtransConfigured } from "@/lib/midtrans";
 import { getServerSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const limited = guard(request, "payment-create", 20, 60_000);
+  if (limited) return limited;
+
   if (!midtransConfigured()) {
     return NextResponse.json({ error: "Midtrans belum dikonfigurasi." }, { status: 503 });
   }
@@ -16,8 +20,8 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Body harus berupa JSON." }, { status: 400 });
   }
-  if (!body.jobId) {
-    return NextResponse.json({ error: "jobId wajib." }, { status: 422 });
+  if (!body.jobId || !UUID_RE.test(body.jobId)) {
+    return NextResponse.json({ error: "jobId tidak valid." }, { status: 422 });
   }
 
   const supabase = await getServerSupabase();
