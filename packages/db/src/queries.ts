@@ -71,6 +71,27 @@ export async function listNearbyOfflineJobs(client: SupabaseClient, lat: number,
   ) as NearbyJobRow[];
 }
 
+export type NearbyCursor = { distanceM: number; createdAt: string; id: string };
+
+export async function listNearbyOfflineJobsPage(
+  client: SupabaseClient,
+  lat: number,
+  lng: number,
+  cursor: NearbyCursor,
+) {
+  return unwrap(
+    await client.rpc("nearby_jobs", {
+      p_lat: lat,
+      p_lng: lng,
+      p_radius_m: 5000,
+      p_cursor_distance_m: cursor.distanceM,
+      p_cursor_created_at: cursor.createdAt,
+      p_cursor_id: cursor.id,
+      p_limit: 50,
+    }),
+  ) as NearbyJobRow[];
+}
+
 export async function listMyJobs(client: SupabaseClient, userId: string) {
   return (
     unwrap(

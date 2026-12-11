@@ -17,6 +17,7 @@ import {
   submitOffer as submitOfferRpc,
   submitReview as submitReviewRpc,
 } from "@siapsuruh/db/commands";
+import type { NearbyCursor } from "@siapsuruh/db/queries";
 import type { AiPreview, JobCategory, JobStatus, JobStop } from "@siapsuruh/validators";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -32,7 +33,7 @@ import {
 import { toast } from "sonner";
 import { findJob, getChat, seedState } from "@/lib/demo-data";
 import { rewardPoints } from "@/lib/job-meta";
-import { fetchJobById, loadRemoteState } from "@/lib/supabase/app-data";
+import { fetchJobById, loadFeedMore, loadRemoteState } from "@/lib/supabase/app-data";
 import { getBrowserSupabase } from "@/lib/supabase/browser";
 import type {
   ChatMessage,
@@ -76,7 +77,9 @@ type DemoContextValue = {
   state: DemoState;
   hydrated: boolean;
   unread: number;
+  feedHasMore: boolean;
   refresh: () => void;
+  loadMoreFeed: () => Promise<void>;
   analyze: (text: string, category?: JobCategory) => Promise<AiPreview | null>;
   setDraftText: (text: string) => void;
   setDraftPhotos: (photos: string[]) => void;
@@ -186,8 +189,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DemoState>(seedState);
   const [hydrated, setHydrated] = useState(false);
   const [remoteUserId, setRemoteUserId] = useState<string | null>(null);
+  const [feedHasMore, setFeedHasMore] = useState(false);
   const remoteUserIdRef = useRef<string | null>(null);
   const supabaseRef = useRef<SupabaseClient | null>(null);
+  const feedCursorRef = useRef<NearbyCursor | null>(null);
 
   useEffect(() => {
     try {
@@ -216,6 +221,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     if (!client || !id) return;
     try {
       const remote = await loadRemoteState(client, id, activeCenter());
+      feedCursorRef.current = remote.feedCursor ?? null;
+      setFeedHasMore(Boolean(remote.feedHasMore));
       setState((prev) => mergeRemote(prev, remote));
     } catch (error) {
       toast.error(`Gagal memuat data server: ${errorMessage(error)}`);
@@ -247,6 +254,23 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(LOCATION_CHANGED_EVENT, handleLocationChange);
   }, [refreshRemote]);
 
+  // Job ids whose chat/offers we subscribe to. Realtime postgres_changes only
+  // supports one equality filter per listener, so scope per job instead of
+  // streaming every row of the table to every client.
+  const chatJobIdsKey = useMemo(
+    () =>
+      [
+        ...new Set([
+          ...state.mine.map((job) => job.id),
+          ...state.offers.map((offer) => offer.jobId),
+        ]),
+      ]
+        .slice(0, 20)
+        .sort()
+        .join(","),
+    [state.mine, state.offers],
+  );
+
   useEffect(() => {
     const client = supabaseRef.current;
     const userId = remoteUserId;
@@ -261,17 +285,43 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }, 400);
     };
 
-    const channel = client
+    const chatJobIds = chatJobIdsKey ? chatJobIdsKey.split(",") : [];
+    let channel = client
       .channel(`live:${userId}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` },
         schedule,
       )
-      .on("postgres_changes", { event: "*", schema: "public", table: "job_messages" }, schedule)
-      .on("postgres_changes", { event: "*", schema: "public", table: "job_offers" }, schedule)
-      .on("postgres_changes", { event: "*", schema: "public", table: "micro_jobs" }, schedule)
-      .subscribe();
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "micro_jobs", filter: `requester_id=eq.${userId}` },
+        schedule,
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "micro_jobs", filter: `solver_id=eq.${userId}` },
+        schedule,
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "job_offers", filter: `solver_id=eq.${userId}` },
+        schedule,
+      );
+    for (const jobId of chatJobIds) {
+      channel = channel
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "job_messages", filter: `job_id=eq.${jobId}` },
+          schedule,
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "job_offers", filter: `job_id=eq.${jobId}` },
+          schedule,
+        );
+    }
+    channel.subscribe();
 
     // Fallback poll keeps chat/notifications fresh if realtime is unavailable.
     const poll = window.setInterval(() => {
@@ -286,7 +336,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", onFocus);
       void client.removeChannel(channel);
     };
-  }, [remoteUserId, refreshRemote]);
+  }, [remoteUserId, refreshRemote, chatJobIdsKey]);
 
   const refresh = useCallback(() => {
     void refreshRemote();
@@ -308,6 +358,27 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     },
     [refreshRemote, remoteContext],
   );
+
+  const loadMoreFeed = useCallback(async () => {
+    const ctx = remoteContext();
+    const cursor = feedCursorRef.current;
+    if (!ctx || !cursor) {
+      setFeedHasMore(false);
+      return;
+    }
+    try {
+      const page = await loadFeedMore(ctx.client, ctx.id, activeCenter(), cursor);
+      feedCursorRef.current = page.cursor ?? null;
+      setFeedHasMore(page.hasMore);
+      setState((prev) => {
+        const seen = new Set(prev.feed.map((job) => job.id));
+        const extra = page.jobs.filter((job) => !seen.has(job.id));
+        return { ...prev, feed: [...prev.feed, ...extra] };
+      });
+    } catch (error) {
+      toast.error(`Gagal memuat feed: ${errorMessage(error)}`);
+    }
+  }, [remoteContext]);
 
   const _notify = useCallback((item: Omit<Notification, "id" | "read" | "time">) => {
     setState((prev) => ({
@@ -1048,7 +1119,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       state,
       hydrated,
       unread,
+      feedHasMore,
       refresh,
+      loadMoreFeed,
       analyze,
       setDraftText,
       setDraftPhotos,
@@ -1081,7 +1154,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       state,
       hydrated,
       unread,
+      feedHasMore,
       refresh,
+      loadMoreFeed,
       analyze,
       setDraftText,
       setDraftPhotos,

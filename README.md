@@ -115,5 +115,5 @@ Pengembangan dilakukan per-fase di branch terpisah.
 - [x] Perbaikan lifecycle core (identitas party, aksi async/rollback, guard status).
 - [x] Dua lokasi (pickup + tujuan), bukti di tiap titik, alamat lengkap + link Google Maps.
 - [x] Foto di chat.
-- [ ] Optimasi performa (realtime berfilter, pagination feed).
+- [x] Optimasi performa (realtime berfilter, pagination feed).
 - [ ] Fitur profil.

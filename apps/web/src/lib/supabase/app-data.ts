@@ -1,3 +1,4 @@
+import type { NearbyCursor } from "@siapsuruh/db/queries";
 import {
   getAccount,
   getJob,
@@ -9,6 +10,7 @@ import {
   listMessages,
   listMyJobs,
   listNearbyOfflineJobs,
+  listNearbyOfflineJobsPage,
   listNotifications,
   listOffers,
   listOpenOnlineJobs,
@@ -360,34 +362,79 @@ async function signChatImages(
   }
 }
 
-export async function loadRemoteState(
+export type FeedPage = { jobs: Job[]; cursor?: NearbyCursor; hasMore: boolean };
+
+async function buildFeed(
   client: SupabaseClient,
   userId: string,
-  center?: { lat: number; lng: number },
-): Promise<Partial<DemoState>> {
-  const [profile, account, myJobs, onlineJobs, credit] = await Promise.all([
-    getProfile(client, userId),
-    getAccount(client, userId),
-    listMyJobs(client, userId),
-    listOpenOnlineJobs(client),
-    getMyCredit(client),
-  ]);
-
+  center: { lat: number; lng: number } | undefined,
+  cursor?: NearbyCursor,
+): Promise<FeedPage> {
   let nearby: NearbyJobRow[] = [];
-  try {
-    if (center) {
-      nearby = await listNearbyOfflineJobs(client, center.lat, center.lng);
+  if (center) {
+    try {
+      nearby = cursor
+        ? await listNearbyOfflineJobsPage(client, center.lat, center.lng, cursor)
+        : await listNearbyOfflineJobs(client, center.lat, center.lng);
+    } catch {
+      nearby = [];
     }
-  } catch {
-    nearby = [];
   }
 
   const nearIds = nearby.map((row) => row.id);
   const nearJobs = await listJobsByIds(client, nearIds);
   const nearMeta = new Map(nearby.map((row) => [row.id, row]));
-  // Jobs the user has bid on stay in the nearby feed even after negotiating,
-  // because nearby_jobs includes them via is_job_bidder().
-  const baseFeedRows = [...nearJobs, ...onlineJobs];
+  // Online jobs are newest-first and only hydrated on the first page.
+  const onlineJobs = cursor ? [] : await listOpenOnlineJobs(client);
+  const rows = [...nearJobs, ...onlineJobs];
+
+  const profileIds = rows.flatMap((row) => [row.requester_id, row.solver_id]);
+  const profiles = await listProfiles(
+    client,
+    profileIds.filter((id): id is string => Boolean(id)),
+  );
+  const profileMap = new Map(profiles.map((row) => [row.id, row]));
+
+  const jobs = rows.map((row) => {
+    const meta = nearMeta.get(row.id);
+    return mapJob(row, {
+      userId,
+      requesterProfile: profileMap.get(row.requester_id),
+      solverProfile: row.solver_id ? profileMap.get(row.solver_id) : undefined,
+      distanceM: num(meta?.distance_m),
+      lat: meta?.lat ?? undefined,
+      lng: meta?.lng ?? undefined,
+    });
+  });
+
+  const last = nearby[nearby.length - 1];
+  const next = last
+    ? { distanceM: num(last.distance_m), createdAt: last.created_at, id: last.id }
+    : undefined;
+  return { jobs, cursor: next, hasMore: nearby.length >= 50 };
+}
+
+export async function loadFeedMore(
+  client: SupabaseClient,
+  userId: string,
+  center: { lat: number; lng: number } | undefined,
+  cursor: NearbyCursor,
+): Promise<FeedPage> {
+  return buildFeed(client, userId, center, cursor);
+}
+
+export async function loadRemoteState(
+  client: SupabaseClient,
+  userId: string,
+  center?: { lat: number; lng: number },
+): Promise<Partial<DemoState> & { feedCursor?: NearbyCursor; feedHasMore?: boolean }> {
+  const [profile, account, myJobs, credit, feedPage] = await Promise.all([
+    getProfile(client, userId),
+    getAccount(client, userId),
+    listMyJobs(client, userId),
+    getMyCredit(client),
+    buildFeed(client, userId, center),
+  ]);
 
   const jobIds = myJobs.map((row) => row.id);
   const [notifications, ledger, offers] = await Promise.all([
@@ -397,11 +444,10 @@ export async function loadRemoteState(
   ]);
   // Include jobs the user bid on so negotiation chat loads for the bidder too.
   const chatJobIds = [...new Set([...jobIds, ...offers.map((row) => row.job_id)])];
-  const allJobIds = [...new Set([...chatJobIds, ...baseFeedRows.map((row) => row.id)])];
   const [messages, proofs, stops] = await Promise.all([
     listMessages(client, chatJobIds),
-    listProofs(client, allJobIds),
-    listJobStops(client, allJobIds),
+    listProofs(client, chatJobIds),
+    listJobStops(client, chatJobIds),
   ]);
   const chatImages = await signChatImages(client, messages);
   const proofMap = new Map<string, JobProof[]>();
@@ -420,28 +466,12 @@ export async function loadRemoteState(
     stopMap.set(stop.job_id, list);
   }
 
-  const feedRows = baseFeedRows;
-
-  const profileIds = [...feedRows, ...myJobs].flatMap((row) => [row.requester_id, row.solver_id]);
+  const profileIds = myJobs.flatMap((row) => [row.requester_id, row.solver_id]);
   const profiles = await listProfiles(
     client,
     profileIds.filter((id): id is string => Boolean(id)),
   );
   const profileMap = new Map(profiles.map((row) => [row.id, row]));
-
-  const feed = feedRows.map((row) => {
-    const meta = nearMeta.get(row.id);
-    return mapJob(row, {
-      userId,
-      requesterProfile: profileMap.get(row.requester_id),
-      solverProfile: row.solver_id ? profileMap.get(row.solver_id) : undefined,
-      distanceM: num(meta?.distance_m),
-      lat: meta?.lat ?? undefined,
-      lng: meta?.lng ?? undefined,
-      proofs: proofMap.get(row.id),
-      stops: stopMap.get(row.id),
-    });
-  });
 
   return {
     profile: mapProfile(profile, userId),
@@ -452,16 +482,14 @@ export async function loadRemoteState(
     creditRemaining: num(credit?.credit_remaining_idr),
     creditDebt: num(credit?.credit_debt_idr),
     codDebt: num(credit?.cod_debt_idr),
-    feed,
+    feed: feedPage.jobs,
+    feedCursor: feedPage.cursor,
+    feedHasMore: feedPage.hasMore,
     mine: myJobs.map((row) => {
-      const meta = nearMeta.get(row.id);
       return mapJob(row, {
         userId,
         requesterProfile: profileMap.get(row.requester_id),
         solverProfile: row.solver_id ? profileMap.get(row.solver_id) : undefined,
-        lat: meta?.lat ?? undefined,
-        lng: meta?.lng ?? undefined,
-        distanceM: num(meta?.distance_m),
         proofs: proofMap.get(row.id),
         stops: stopMap.get(row.id),
       });
