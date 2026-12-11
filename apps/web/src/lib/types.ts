@@ -39,6 +39,8 @@ export type Job = {
   duration: number;
   skills: string[];
   checklist: ChecklistItem[];
+  requesterId?: string;
+  solverId?: string;
   poster: { name: string; initials: string; rating: number; verified?: boolean };
   solver?: { name: string; initials: string; rating: number };
   role?: "solver" | "requester" | "none";
@@ -143,6 +145,7 @@ export type DemoState = {
   profile: Profile;
   draft: DraftPreview;
   reviews?: Review[];
+  blockedUserIds?: string[];
   lastPublishedId?: string;
   checkIn?: { jobId: string; at: string; accuracy: number };
 };

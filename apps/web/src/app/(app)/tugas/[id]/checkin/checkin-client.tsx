@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
+import { SosActions } from "@/components/safety-actions";
 import { useUserLocation } from "@/lib/use-user-location";
 
 export function CheckinClient() {
@@ -113,6 +114,10 @@ export function CheckinClient() {
         <Badge variant="success" dot>
           Siap
         </Badge>
+      </div>
+
+      <div className="mb-16">
+        <SosActions jobId={id} title={job.title} />
       </div>
 
       <div className="map" style={{ minHeight: "38vh", marginBottom: 16 }}>

@@ -220,6 +220,18 @@ export async function listJobStops(client: SupabaseClient, jobIds: string[]) {
   ) as JobStopRow[];
 }
 
+export async function listBlockedUserIds(client: SupabaseClient, userId: string) {
+  const rows =
+    unwrap(
+      await client
+        .from("user_blocks")
+        .select("blocked_id")
+        .eq("blocker_id", userId)
+        .returns<{ blocked_id: string }[]>(),
+    ) ?? [];
+  return rows.map((row) => row.blocked_id);
+}
+
 export async function listReviewsFor(client: SupabaseClient, userId: string) {
   return (
     unwrap(

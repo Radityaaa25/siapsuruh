@@ -4,6 +4,7 @@ import {
   getJob,
   getMyCredit,
   getProfile,
+  listBlockedUserIds,
   listJobStops,
   listJobsByIds,
   listLedger,
@@ -272,6 +273,8 @@ function mapJob(
     duration: row.ai_meta?.estimatedMinutes ?? 60,
     skills: row.ai_meta?.skills ?? [],
     checklist: mapChecklist(row),
+    requesterId: row.requester_id,
+    solverId: row.solver_id ?? undefined,
     poster: {
       name: posterName,
       initials: initials(posterName) || "PM",
@@ -521,6 +524,7 @@ export async function loadRemoteState(
   ]);
   const reviewJobMap = new Map(reviewJobs.map((row) => [row.id, row.title]));
   const reviewProfileMap = new Map(reviewProfiles.map((row) => [row.id, row]));
+  const blockedUserIds = await listBlockedUserIds(client, userId);
 
   return {
     profile: mapProfile(profile, userId),
@@ -554,6 +558,7 @@ export async function loadRemoteState(
         reviewJobMap.get(row.job_id) ?? "Tugas",
       ),
     ),
+    blockedUserIds,
   };
 }
 

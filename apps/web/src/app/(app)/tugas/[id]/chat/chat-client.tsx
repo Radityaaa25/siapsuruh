@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
+import { SafetyActions } from "@/components/safety-actions";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
 
@@ -351,14 +352,11 @@ export function ChatClient() {
             </div>
           </div>
         </div>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Laporkan"
-          onClick={() => toast.info("Laporan dibuka. Pilih alasan yang sesuai.")}
-        >
-          <Icon name="flag" />
-        </button>
+        <SafetyActions
+          jobId={id}
+          otherUserId={isRequester ? job.solverId : job.requesterId}
+          otherName={otherName}
+        />
       </div>
 
       <Stepper compact steps={stepsFor({ ...job, status })} />

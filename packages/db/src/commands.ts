@@ -95,6 +95,38 @@ export async function addJobProof(
   if (error) throw new Error(error.message);
 }
 
+export async function blockUser(client: SupabaseClient, blockerId: string, blockedId: string) {
+  const { error } = await client
+    .from("user_blocks")
+    .upsert(
+      { blocker_id: blockerId, blocked_id: blockedId },
+      { onConflict: "blocker_id,blocked_id" },
+    );
+  if (error) throw new Error(error.message);
+}
+
+export async function unblockUser(client: SupabaseClient, blockerId: string, blockedId: string) {
+  const { error } = await client
+    .from("user_blocks")
+    .delete()
+    .eq("blocker_id", blockerId)
+    .eq("blocked_id", blockedId);
+  if (error) throw new Error(error.message);
+}
+
+export async function reportJob(
+  client: SupabaseClient,
+  input: { jobId: string; reporterId: string; reason: string; note?: string },
+) {
+  const { error } = await client.from("job_reports").insert({
+    job_id: input.jobId,
+    reporter_id: input.reporterId,
+    reason: input.reason,
+    note: input.note ?? null,
+  });
+  if (error) throw new Error(error.message);
+}
+
 export async function updateProfile(
   client: SupabaseClient,
   userId: string,

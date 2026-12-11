@@ -652,6 +652,30 @@ async function main() {
   await q("reset role");
   assert("chat message stores image path", chatMsg.image_path, `${routeJob}/chat.jpg`);
 
+  // --- Fase B: blocks and reports
+  const blockJob = await createJob(requester, "Uji blokir", 20000);
+  await setActor(solver);
+  await q("insert into public.user_blocks (blocker_id, blocked_id) values ($1, $2)", [
+    solver,
+    requester,
+  ]);
+  let blockErr = "";
+  try {
+    await one("select * from public.claim_job($1)", [blockJob]);
+  } catch (error) {
+    blockErr = error.message;
+  }
+  assert("blocked solver cannot claim", blockErr.includes("BLOCKED"), true);
+  await q("delete from public.user_blocks where blocker_id = $1 and blocked_id = $2", [
+    solver,
+    requester,
+  ]);
+  const report = await one(
+    "insert into public.job_reports (job_id, reporter_id, reason, note) values ($1, $2, 'penipuan', 'uji') returning id",
+    [blockJob, solver],
+  );
+  assert("job report created", typeof report.id, "string");
+
   // --- privilege hardening: money-moving RPCs are server-only
   const acl = await one(
     `select

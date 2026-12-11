@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
+import { SosActions } from "@/components/safety-actions";
 import type { Job } from "@/lib/types";
 
 function stepsFor(job: Job): Step[] {
@@ -109,6 +110,7 @@ export function KerjakanClient() {
 
   const offlinePanel = (
     <div className="stack">
+      <SosActions jobId={id} title={job.title} />
       <Card className="card--pad">
         <div className="card-head">
           <h2>Checklist selesai</h2>

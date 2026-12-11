@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  blockUser as blockUserRpc,
   cancelJob as cancelJobRpc,
   claimJob as claimJobRpc,
   confirmJob as confirmJobRpc,
@@ -9,6 +10,7 @@ import {
   markNotificationRead,
   openDispute as openDisputeRpc,
   redeemPoints,
+  reportJob as reportJobRpc,
   requestRevision as requestRevisionRpc,
   respondOffer as respondOfferRpc,
   sendJobMessage,
@@ -16,6 +18,7 @@ import {
   submitJob as submitJobRpc,
   submitOffer as submitOfferRpc,
   submitReview as submitReviewRpc,
+  unblockUser as unblockUserRpc,
   updateProfile as updateProfileRpc,
 } from "@siapsuruh/db/commands";
 import type { NearbyCursor } from "@siapsuruh/db/queries";
@@ -108,6 +111,9 @@ type DemoContextValue = {
   submitReview: (jobId: string, rating: number, comment?: string) => Promise<void>;
   updateProfile: (patch: { name?: string; bio?: string }) => Promise<void>;
   uploadAvatar: (file: File) => Promise<void>;
+  blockUser: (userId: string) => Promise<void>;
+  unblockUser: (userId: string) => Promise<void>;
+  reportJob: (jobId: string, reason: string, note?: string) => Promise<void>;
   topup: (amount: number) => void;
   redeem: (points: number) => Promise<void>;
   markRead: (id: string) => Promise<void>;
@@ -148,6 +154,7 @@ const RPC_ERROR_TEXT: [string, string][] = [
   ],
   ["CANNOT_CLAIM_OWN_JOB", "Ini tugasmu sendiri, tidak bisa diambil."],
   ["JOB_TAKEN", "Tugas sudah diambil orang lain."],
+  ["BLOCKED", "Kamu atau pihak ini saling memblokir, jadi tugas tidak bisa diambil."],
   ["JOB_NOT_FOUND", "Tugas tidak ditemukan."],
   ["TOO_MANY_ACTIVE_JOBS", "Maksimal 2 tugas aktif. Selesaikan dulu salah satunya."],
   ["ACCOUNT_SUSPENDED", "Akunmu sedang dibekukan."],
@@ -1033,6 +1040,50 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [remoteContext, refreshRemote],
   );
 
+  const blockUser = useCallback(
+    async (targetId: string) => {
+      const ctx = remoteContext();
+      if (ctx) {
+        await blockUserRpc(ctx.client, ctx.id, targetId);
+        await refreshRemote();
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        blockedUserIds: [...new Set([...(prev.blockedUserIds ?? []), targetId])],
+      }));
+    },
+    [remoteContext, refreshRemote],
+  );
+
+  const unblockUser = useCallback(
+    async (targetId: string) => {
+      const ctx = remoteContext();
+      if (ctx) {
+        await unblockUserRpc(ctx.client, ctx.id, targetId);
+        await refreshRemote();
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        blockedUserIds: (prev.blockedUserIds ?? []).filter((id) => id !== targetId),
+      }));
+    },
+    [remoteContext, refreshRemote],
+  );
+
+  const reportJob = useCallback(
+    async (jobId: string, reason: string, note?: string) => {
+      const ctx = remoteContext();
+      if (ctx) {
+        await reportJobRpc(ctx.client, { jobId, reporterId: ctx.id, reason, note });
+        return;
+      }
+      toast.success("Laporan diterima. Tim akan meninjau.");
+    },
+    [remoteContext],
+  );
+
   const topup = useCallback(
     (amount: number) => {
       if (remoteContext()) {
@@ -1196,6 +1247,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       submitReview,
       updateProfile,
       uploadAvatar,
+      blockUser,
+      unblockUser,
+      reportJob,
       topup,
       redeem,
       markRead,
@@ -1233,6 +1287,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       submitReview,
       updateProfile,
       uploadAvatar,
+      blockUser,
+      unblockUser,
+      reportJob,
       topup,
       redeem,
       markRead,
