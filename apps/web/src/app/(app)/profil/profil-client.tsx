@@ -31,7 +31,7 @@ const SAMPLE_REVIEWS: Review[] = [
 ];
 
 export function ProfilClient() {
-  const { state, resetDemo, updateProfile, uploadAvatar } = useDemo();
+  const { state, resetDemo, updateProfile, uploadAvatar, startIdentityVerification } = useDemo();
   const router = useRouter();
   const [largeText, setLargeText] = useState(false);
   const [notifications, setNotifications] = useState(true);
@@ -82,6 +82,19 @@ export function ProfilClient() {
       toast.error(error instanceof Error ? error.message : "Gagal mengunggah foto.");
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function startVerification() {
+    try {
+      const url = await startIdentityVerification();
+      if (/^https?:\/\//.test(url)) {
+        window.location.href = url;
+      } else {
+        router.push(url);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Gagal memulai verifikasi.");
     }
   }
 
@@ -407,11 +420,7 @@ export function ProfilClient() {
               {state.profile.identityStatus === "verified" ? (
                 <Badge variant="success">Aktif</Badge>
               ) : (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => toast.info("Verifikasi identitas segera hadir.")}
-                >
+                <Button variant="ghost" size="sm" onClick={startVerification}>
                   Mulai
                 </Button>
               )}

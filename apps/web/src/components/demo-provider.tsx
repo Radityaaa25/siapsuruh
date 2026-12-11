@@ -114,6 +114,7 @@ type DemoContextValue = {
   blockUser: (userId: string) => Promise<void>;
   unblockUser: (userId: string) => Promise<void>;
   reportJob: (jobId: string, reason: string, note?: string) => Promise<void>;
+  startIdentityVerification: () => Promise<string>;
   topup: (amount: number) => void;
   redeem: (points: number) => Promise<void>;
   markRead: (id: string) => Promise<void>;
@@ -1086,6 +1087,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [remoteContext],
   );
 
+  const startIdentityVerification = useCallback(async () => {
+    const ctx = remoteContext();
+    if (!ctx) return "/profil/verifikasi?session=demo";
+    const response = await fetch("/api/identity/start", { method: "POST" });
+    const json = (await response.json()) as { redirectUrl?: string; error?: string };
+    if (!response.ok || !json.redirectUrl) {
+      throw new Error(json.error ?? "Gagal memulai verifikasi.");
+    }
+    return json.redirectUrl;
+  }, [remoteContext]);
+
   const topup = useCallback(
     (amount: number) => {
       if (remoteContext()) {
@@ -1252,6 +1264,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       blockUser,
       unblockUser,
       reportJob,
+      startIdentityVerification,
       topup,
       redeem,
       markRead,
@@ -1292,6 +1305,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       blockUser,
       unblockUser,
       reportJob,
+      startIdentityVerification,
       topup,
       redeem,
       markRead,

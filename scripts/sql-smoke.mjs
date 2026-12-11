@@ -704,6 +704,31 @@ async function main() {
     "update public.app_settings set value = '0'::jsonb where key = 'require_identity_over_idr'",
   );
 
+  // --- Fase C: eKYC status application is service-role only
+  const ekycUser = await createUser("ekyc@example.com", "Ekyc User");
+  await setActor(ekycUser);
+  await q("reset role");
+  await q("set role authenticated");
+  let ekycDenied = false;
+  try {
+    await one("select public.internal_set_identity($1, 'verified', 'mock', 'ref-1')", [ekycUser]);
+  } catch (error) {
+    ekycDenied = error.message.includes("permission denied");
+  }
+  await q("reset role");
+  assert("identity rpc locked to service role", ekycDenied, true);
+
+  await q("select public.internal_set_identity($1, 'verified', 'mock', 'ref-1')", [ekycUser]);
+  const ident = await one(
+    "select identity_status, identity_provider, identity_ref from public.user_profiles where id = $1",
+    [ekycUser],
+  );
+  assert(
+    "identity status applied",
+    [ident.identity_status, ident.identity_provider, ident.identity_ref],
+    ["verified", "mock", "ref-1"],
+  );
+
   // --- privilege hardening: money-moving RPCs are server-only
   const acl = await one(
     `select

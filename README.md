@@ -58,7 +58,8 @@ Tanpa env Supabase, `apps/web` berjalan dalam **mode demo** (state lokal, tanpa 
 Lihat `apps/web/.env.example`. Ringkas:
 
 - **Browser (publik):** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`.
-- **Server-only (rahasia):** `SUPABASE_SECRET_KEY`, `GROQ_API_KEY`, `MIDTRANS_SERVER_KEY`, `TURNSTILE_SECRET_KEY`, `VAPID_PRIVATE_KEY`.
+- **Server-only (rahasia):** `SUPABASE_SECRET_KEY`, `GROQ_API_KEY`, `MIDTRANS_SERVER_KEY`, `TURNSTILE_SECRET_KEY`, `VAPID_PRIVATE_KEY`, `IDENTITY_API_KEY`, `IDENTITY_WEBHOOK_SECRET`.
+- **eKYC (Fase C):** `IDENTITY_MODE` (`mock` default), `IDENTITY_PROVIDER`, `IDENTITY_API_URL`, `IDENTITY_API_KEY`, `IDENTITY_WEBHOOK_SECRET`. Mode `mock` menjalankan alur verifikasi end-to-end tanpa vendor.
 - **Opsional:** `UPSTASH_REDIS_REST_*`, `SENTRY_AUTH_TOKEN`.
 
 > Jangan pernah menaruh variable server-only di prefix `NEXT_PUBLIC_`.
@@ -119,3 +120,4 @@ Pengembangan dilakukan per-fase di branch terpisah.
 - [x] Fitur profil.
 - [x] Keamanan fisik (lapor/blokir, tombol SOS + bagikan lokasi).
 - [x] Verifikasi kepercayaan (email/phone/identitas) + badge jujur.
+- [x] Integrasi eKYC (mode mock end-to-end; siap vendor via env).
