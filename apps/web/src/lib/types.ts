@@ -23,7 +23,7 @@ export type Job = {
   skills: string[];
   checklist: ChecklistItem[];
   poster: { name: string; initials: string; rating: number; verified?: boolean };
-  role?: "solver" | "requester";
+  role?: "solver" | "requester" | "none";
   photos?: string[];
   proofPhotos?: string[];
   submittedAt?: string;
@@ -98,6 +98,10 @@ export type DemoState = {
   balance: number;
   escrow: number;
   points: number;
+  creditLimit: number;
+  creditRemaining: number;
+  creditDebt: number;
+  codDebt: number;
   feed: Job[];
   mine: Job[];
   offers: Offer[];

@@ -16,7 +16,7 @@ export function BerandaClient() {
   const { state, unread } = useDemo();
   const { location, setLocation, requestGps } = useUserLocation();
   const feedAnchorRef = useRef<HTMLDivElement>(null);
-  const [radius, setRadius] = useState("2 km");
+  const [radius, setRadius] = useState("5 km");
   const [tab, setTab] = useState("terdekat");
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -89,6 +89,9 @@ export function BerandaClient() {
                   <div className="home-sub">Mau dibantu apa hari ini?</div>
                 </div>
               </div>
+              <Link className="icon-btn" href="/chat" aria-label="Chat">
+                <Icon name="message" />
+              </Link>
               <Link className="icon-btn icon-btn--bell" href="/notifikasi" aria-label="Notifikasi">
                 <Icon name="bell" />
                 {unread > 0 ? <span className="dot-alert" /> : null}
@@ -131,7 +134,11 @@ export function BerandaClient() {
             </span>
             <div>
               <div className="home-promo-title">
-                {location ? `Tugas baru di ${areaLabel(location.label)}` : "Atur lokasi dulu, yuk"}
+                {!location
+                  ? "Atur lokasi dulu, yuk"
+                  : nearby.length > 0
+                    ? `Tugas baru di ${areaLabel(location.label)}`
+                    : `Belum ada tugas di ${areaLabel(location.label)}`}
               </div>
               <div className="home-promo-sub">
                 {location

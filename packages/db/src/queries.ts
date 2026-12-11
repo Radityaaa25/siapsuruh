@@ -49,7 +49,7 @@ export async function listOpenOnlineJobs(client: SupabaseClient) {
       await client
         .from("micro_jobs")
         .select(JOB_COLUMNS)
-        .eq("status", "open")
+        .in("status", ["open", "negotiating"])
         .eq("job_mode", "online")
         .order("created_at", { ascending: false })
         .limit(50)
@@ -172,4 +172,31 @@ export async function listMessages(client: SupabaseClient, jobIds: string[]) {
         .returns<MessageRow[]>(),
     ) ?? []
   );
+}
+
+export async function listProofs(client: SupabaseClient, jobIds: string[]) {
+  if (jobIds.length === 0)
+    return [] as { job_id: string; storage_path: string; file_name: string | null }[];
+  return (
+    unwrap(
+      await client
+        .from("job_proofs")
+        .select("job_id,storage_path,file_name")
+        .in("job_id", jobIds)
+        .order("created_at", { ascending: true })
+        .limit(200)
+        .returns<{ job_id: string; storage_path: string; file_name: string | null }[]>(),
+    ) ?? []
+  );
+}
+
+export type CreditSummary = {
+  credit_limit_idr: number;
+  credit_remaining_idr: number;
+  credit_debt_idr: number;
+  cod_debt_idr: number;
+};
+
+export async function getMyCredit(client: SupabaseClient) {
+  return unwrap(await client.rpc("my_credit").single()) as CreditSummary | null;
 }

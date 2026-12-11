@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
 import type { Job } from "@/lib/types";
 
 function stepsFor(job: Job): Step[] {
@@ -47,8 +47,36 @@ export function KerjakanClient() {
     );
   }
 
+  if (job.role !== "solver") {
+    return (
+      <Card className="empty">
+        <div className="empty-icon">
+          <Icon name="lock" />
+        </div>
+        <h3>Bukan tugasmu</h3>
+        <p>Hanya solver yang mengambil tugas ini yang bisa membuka halaman kerja.</p>
+        <Button asChild className="mt-12">
+          <Link href={`/tugas/${id}/chat`}>Kembali ke chat</Link>
+        </Button>
+      </Card>
+    );
+  }
+
   const status = job.status;
-  const readOnly = status === "submitted" || status === "completed" || status === "disputed";
+  const workable = status === "funded" || status === "in_progress";
+  const readOnly = !workable;
+
+  async function handleUpload(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      await uploadProof(id, file);
+      toast.success(`${file.name} berhasil diunggah.`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
 
   function submit() {
     if (!canSubmit) {
@@ -103,19 +131,7 @@ export function KerjakanClient() {
           className="camera-box"
           style={{ width: "100%", cursor: readOnly ? "default" : "pointer" }}
         >
-          <input
-            type="file"
-            accept="image/*"
-            hidden
-            disabled={readOnly}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (!file) return;
-              uploadProof(id, file.name);
-              toast.success(`${file.name} berhasil diunggah.`);
-              event.target.value = "";
-            }}
-          />
+          <input type="file" accept="image/*" hidden disabled={readOnly} onChange={handleUpload} />
           <span className="cam-ico">
             <Icon name="camera" />
           </span>
@@ -132,7 +148,18 @@ export function KerjakanClient() {
             </span>
             <div className="grow">
               <div className="row--between">
-                <span className="small strong">{photo}</span>
+                <span
+                  className="small strong"
+                  title={photo}
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    maxWidth: 170,
+                  }}
+                >
+                  {photo}
+                </span>
                 <Badge variant="success">Terkirim</Badge>
               </div>
               <div className="progress progress--success mt-4">
@@ -160,18 +187,7 @@ export function KerjakanClient() {
         className="camera-box"
         style={{ width: "100%", cursor: readOnly ? "default" : "pointer" }}
       >
-        <input
-          type="file"
-          hidden
-          disabled={readOnly}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (!file) return;
-            uploadProof(id, file.name);
-            toast.success(`${file.name} berhasil diunggah.`);
-            event.target.value = "";
-          }}
-        />
+        <input type="file" hidden disabled={readOnly} onChange={handleUpload} />
         <span className="cam-ico">
           <Icon name="upload-file" />
         </span>
@@ -232,7 +248,9 @@ export function KerjakanClient() {
               ? "Tugas ini sudah selesai."
               : status === "disputed"
                 ? "Tugas ini sedang dalam sengketa."
-                : "Bukti sudah dikirim dan sedang menunggu konfirmasi Requester."}
+                : status === "submitted"
+                  ? "Bukti sudah dikirim dan sedang menunggu konfirmasi Requester."
+                  : "Tugas ini belum aktif atau sudah berakhir, jadi belum bisa dikerjakan."}
           </span>
         </div>
       ) : null}

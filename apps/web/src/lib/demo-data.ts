@@ -173,6 +173,10 @@ export const seedState: DemoState = {
   balance: 120_000,
   escrow: 50_000,
   points: 480,
+  creditLimit: 100_000,
+  creditRemaining: 100_000,
+  creditDebt: 0,
+  codDebt: 0,
   feed: SEED_JOBS,
   mine: SEED_MINE,
   offers: [

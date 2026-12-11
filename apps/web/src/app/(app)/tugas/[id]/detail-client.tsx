@@ -3,8 +3,9 @@
 import { Avatar, Badge, Button, Card, Icon, type Step, Stepper } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
 
@@ -32,8 +33,21 @@ export function TugasDetailClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
-  const { state, getJob, claimJob } = useDemo();
+  const { state, getJob, claimJob, loadJob } = useDemo();
   const job = getJob(id);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (job || !id) return;
+    let active = true;
+    setLoading(true);
+    loadJob(id).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [job, id, loadJob]);
 
   if (!job) {
     return (
@@ -50,13 +64,19 @@ export function TugasDetailClient() {
         </div>
         <Card className="empty">
           <div className="empty-icon">
-            <Icon name="search" />
+            <Icon name={loading ? "clock" : "search"} />
           </div>
-          <h3>Tugas tidak ditemukan</h3>
-          <p>Tugas ini mungkin sudah dihapus atau kedaluwarsa.</p>
-          <Button asChild className="mt-12">
-            <Link href="/beranda">Kembali ke beranda</Link>
-          </Button>
+          <h3>{loading ? "Memuat tugas…" : "Tugas tidak ditemukan"}</h3>
+          <p>
+            {loading
+              ? "Sedang mengambil detail tugas dari server."
+              : "Tugas ini mungkin sudah dihapus, kedaluwarsa, atau tidak dibagikan untuk akun ini."}
+          </p>
+          {!loading && (
+            <Button asChild className="mt-12">
+              <Link href="/beranda">Kembali ke beranda</Link>
+            </Button>
+          )}
         </Card>
       </>
     );
@@ -67,6 +87,10 @@ export function TugasDetailClient() {
   const isOpen = status === "open";
   const isSolver = mine?.role === "solver";
   const isRequester = job.role === "requester";
+  const pendingOffer = isRequester
+    ? state.offers.find((offer) => offer.jobId === job.id && offer.status === "pending")
+    : undefined;
+  const myOffer = !isRequester ? state.offers.find((offer) => offer.jobId === job.id) : undefined;
 
   const actions: Record<string, { label: string; href: string; icon: string }> = {
     in_progress: {
@@ -92,19 +116,23 @@ export function TugasDetailClient() {
     : (actions[status] ??
       actions.in_progress ?? { label: "Buka Chat", href: `/tugas/${id}/chat`, icon: "message" });
 
-  function claim() {
-    const claimed = claimJob(id);
-    if (!claimed) {
-      toast.error("Tugas tidak tersedia.");
-      return;
+  async function claim() {
+    try {
+      const claimed = await claimJob(id);
+      if (!claimed) {
+        toast.error("Tugas tidak tersedia.");
+        return;
+      }
+      if (claimed.paymentMethod === "cod") {
+        toast.success("Tugas COD diambil. Bayar tunai saat selesai.");
+        router.push(`/tugas/${id}/chat`);
+        return;
+      }
+      toast.success("Tugas diambil. Selesaikan pembayaran untuk mulai.");
+      router.push(`/tugas/${id}/bayar`);
+    } catch (error) {
+      toast.error(errorMessage(error));
     }
-    if (claimed.paymentMethod === "cod") {
-      toast.success("Tugas COD diambil. Bayar tunai saat selesai.");
-      router.push(`/tugas/${id}/chat`);
-      return;
-    }
-    toast.success("Tugas diambil. Selesaikan pembayaran untuk mulai.");
-    router.push(`/tugas/${id}/bayar`);
   }
 
   return (
@@ -361,38 +389,77 @@ export function TugasDetailClient() {
         </aside>
       </div>
 
+      {!isRequester && job.paymentMethod === "cod" && isOpen ? (
+        <div className="notice notice--info mt-16">
+          <Icon name="bolt" />
+          <span>
+            Tugas COD dibayar tunai saat selesai. Komisi jadi utang, sisa limit kamu{" "}
+            {formatRupiah(state.creditRemaining)} dari {formatRupiah(state.creditLimit)}.
+          </span>
+        </div>
+      ) : null}
+
       <div className="bottom-bar">
         <div className="bottom-bar-inner">
           {isRequester && isOpen ? (
-            <>
-              <Button
-                variant="outline"
-                size="lg"
-                className="grow"
-                onClick={() => {
-                  navigator.clipboard?.writeText(window.location.href);
-                  toast.success("Tautan tugas disalin untuk dibagikan.");
-                }}
-              >
-                <Icon name="share" /> Bagikan Tugas
-              </Button>
-              <Button asChild size="lg" className="grow">
-                <Link href="/tugasku">
-                  <Icon name="clipboard" /> Kelola Tugas
-                </Link>
-              </Button>
-            </>
+            pendingOffer ? (
+              <>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="grow"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(window.location.href);
+                    toast.success("Tautan tugas disalin untuk dibagikan.");
+                  }}
+                >
+                  <Icon name="share" /> Bagikan
+                </Button>
+                <Button asChild size="lg" className="grow">
+                  <Link href={`/tugas/${job.id}/chat`}>
+                    <Icon name="handshake" /> Lihat Tawaran {formatRupiah(pendingOffer.amount)}
+                  </Link>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="grow"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(window.location.href);
+                    toast.success("Tautan tugas disalin untuk dibagikan.");
+                  }}
+                >
+                  <Icon name="share" /> Bagikan Tugas
+                </Button>
+                <Button asChild size="lg" className="grow">
+                  <Link href="/tugasku">
+                    <Icon name="clipboard" /> Kelola Tugas
+                  </Link>
+                </Button>
+              </>
+            )
           ) : isOpen ? (
-            <>
-              <Button asChild variant="outline" size="lg" className="grow">
-                <Link href={`/tugas/${job.id}/tawar`}>
-                  <Icon name="scale" /> Tawar Harga
+            myOffer ? (
+              <Button asChild size="lg" className="grow">
+                <Link href={`/tugas/${job.id}/chat`}>
+                  <Icon name="handshake" /> Lihat Tawaran {formatRupiah(myOffer.amount)}
                 </Link>
               </Button>
-              <Button size="lg" className="grow" onClick={claim}>
-                <Icon name="bolt" /> Ambil Tugas
-              </Button>
-            </>
+            ) : (
+              <>
+                <Button asChild variant="outline" size="lg" className="grow">
+                  <Link href={`/tugas/${job.id}/tawar`}>
+                    <Icon name="scale" /> Tawar Harga
+                  </Link>
+                </Button>
+                <Button size="lg" className="grow" onClick={claim}>
+                  <Icon name="bolt" /> Ambil Tugas
+                </Button>
+              </>
+            )
           ) : (
             <>
               <Button asChild variant="outline" size="lg" className="grow">
