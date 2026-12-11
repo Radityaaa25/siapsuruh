@@ -3,7 +3,7 @@
 import { Badge, Button, Card, Icon, type Step, Stepper } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import type { Job } from "@/lib/types";
@@ -24,7 +24,12 @@ export function KerjakanClient() {
   const router = useRouter();
   const { getJob, toggleChecklist, uploadProof, submitProof } = useDemo();
   const job = getJob(id);
-  const [mode, setMode] = useState<"offline" | "online">("offline");
+  const [mode, setMode] = useState<"offline" | "online">(job?.mode ?? "offline");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (job?.mode) setMode(job.mode);
+  }, [job?.mode]);
 
   const doneCount = job?.checklist.filter((item) => item.done).length ?? 0;
   const allDone = Boolean(job && job.checklist.length > 0 && doneCount === job.checklist.length);
@@ -78,14 +83,21 @@ export function KerjakanClient() {
     }
   }
 
-  function submit() {
-    if (!canSubmit) {
-      toast.error("Centang semua checklist dan unggah minimal satu bukti.");
+  async function submit() {
+    if (!canSubmit || busy) {
+      if (!canSubmit) toast.error("Centang semua checklist dan unggah minimal satu bukti.");
       return;
     }
-    submitProof(id);
-    toast.success("Bukti terkirim. Menunggu konfirmasi Requester.");
-    router.push(`/tugas/${id}/tinjau`);
+    setBusy(true);
+    try {
+      await submitProof(id);
+      toast.success("Bukti terkirim. Menunggu konfirmasi Requester.");
+      router.push(`/tugas/${id}/tinjau`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const offlinePanel = (
@@ -306,8 +318,8 @@ export function KerjakanClient() {
               </Link>
             </Button>
           ) : (
-            <Button size="lg" className="grow" onClick={submit} disabled={!canSubmit}>
-              <Icon name="upload" /> Kirim untuk Dikonfirmasi
+            <Button size="lg" className="grow" onClick={submit} disabled={!canSubmit || busy}>
+              <Icon name="upload" /> {busy ? "Mengirim…" : "Kirim untuk Dikonfirmasi"}
             </Button>
           )}
         </div>

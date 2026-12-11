@@ -1,8 +1,9 @@
 "use client";
 
 import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
+import { useState } from "react";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 
 const TX_ICON: Record<string, string> = {
@@ -14,14 +15,23 @@ const TX_ICON: Record<string, string> = {
 
 export function DompetClient() {
   const { state, topup, redeem } = useDemo();
+  const [redeeming, setRedeeming] = useState(false);
 
-  function handleRedeem() {
+  async function handleRedeem() {
+    if (redeeming) return;
     if (state.points < 500) {
       toast.info(`Kurang ${500 - state.points} poin lagi untuk menukar 500 poin.`);
       return;
     }
-    redeem(500);
-    toast.success("500 poin ditukar menjadi Rp5.000 saldo.");
+    setRedeeming(true);
+    try {
+      await redeem(500);
+      toast.success("500 poin ditukar menjadi Rp5.000 saldo.");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setRedeeming(false);
+    }
   }
 
   return (
@@ -130,7 +140,7 @@ export function DompetClient() {
                   </span>
                 </div>
               </div>
-              <Button variant="gold" size="sm" onClick={handleRedeem}>
+              <Button variant="gold" size="sm" onClick={handleRedeem} disabled={redeeming}>
                 <Icon name="star-fill" /> Tukar Poin
               </Button>
             </div>
@@ -247,7 +257,13 @@ export function DompetClient() {
               <span className="small muted">Nilai tukar</span>
               <strong>{formatRupiah(state.points * 10)}</strong>
             </div>
-            <Button variant="gold" block className="mt-12" onClick={handleRedeem}>
+            <Button
+              variant="gold"
+              block
+              className="mt-12"
+              onClick={handleRedeem}
+              disabled={redeeming}
+            >
               <Icon name="star-fill" /> Tukar Poin
             </Button>
           </Card>

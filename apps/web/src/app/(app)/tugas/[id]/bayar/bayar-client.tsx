@@ -50,7 +50,7 @@ export function BayarClient() {
   useEffect(() => {
     if (!hydrated || !jobId || started.current) return;
     if (!job) return;
-    if (job.status !== "awaiting_payment") {
+    if (job.role !== "requester" || job.status !== "awaiting_payment") {
       router.replace(`/tugas/${jobId}`);
       return;
     }

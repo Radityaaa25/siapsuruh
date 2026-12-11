@@ -295,7 +295,7 @@ export function TugasDetailClient() {
           <Card className="card--pad">
             <div className="card-head">
               <h2>Requester</h2>
-              <Badge variant="silver">Silver</Badge>
+              <Badge variant="silver">{isRequester ? "Kamu" : "Silver"}</Badge>
             </div>
             <div className="row gap-12">
               <Avatar size="lg">{job.poster.initials}</Avatar>
@@ -318,6 +318,25 @@ export function TugasDetailClient() {
               <strong>± 5 menit</strong>
             </div>
           </Card>
+
+          {job.solver ? (
+            <Card className="card--pad">
+              <div className="card-head">
+                <h2>Solver</h2>
+                <Badge variant="success">{isSolver ? "Kamu" : "Ditugaskan"}</Badge>
+              </div>
+              <div className="row gap-12">
+                <Avatar size="lg">{job.solver.initials}</Avatar>
+                <div className="grow">
+                  <div className="strong">{job.solver.name}</div>
+                  <div className="rating-inline">
+                    <Icon name="star-fill" /> {job.solver.rating.toLocaleString("id-ID")}
+                  </div>
+                  <div className="tiny mt-2">Pihak yang mengerjakan tugas</div>
+                </div>
+              </div>
+            </Card>
+          ) : null}
 
           <Card className="card--soft card--pad">
             <div className="row gap-8 mb-8">

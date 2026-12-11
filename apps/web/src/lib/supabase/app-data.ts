@@ -153,18 +153,19 @@ function mapJob(
   row: JobRow,
   opts: {
     userId: string;
-    profile?: ProfileRow;
+    requesterProfile?: ProfileRow;
+    solverProfile?: ProfileRow;
     distanceM?: number;
     lat?: number;
     lng?: number;
     proofPhotos?: string[];
   },
 ): Job {
-  const posterName = opts.profile?.full_name ?? "Requester";
+  const posterName = opts.requesterProfile?.full_name ?? "Requester";
   const rating =
-    opts.profile?.avg_rating === null || opts.profile?.avg_rating === undefined
+    opts.requesterProfile?.avg_rating === null || opts.requesterProfile?.avg_rating === undefined
       ? 0
-      : num(opts.profile.avg_rating);
+      : num(opts.requesterProfile.avg_rating);
   const status = mapStatus(row.status);
   const role =
     row.solver_id === opts.userId
@@ -172,6 +173,11 @@ function mapJob(
       : row.requester_id === opts.userId
         ? "requester"
         : "none";
+  const solverName = opts.solverProfile?.full_name ?? "Solver";
+  const solverRating =
+    opts.solverProfile?.avg_rating === null || opts.solverProfile?.avg_rating === undefined
+      ? 0
+      : num(opts.solverProfile.avg_rating);
   return {
     id: row.id,
     title: row.title,
@@ -196,8 +202,15 @@ function mapJob(
       name: posterName,
       initials: initials(posterName) || "PM",
       rating: Number(rating.toFixed(1)),
-      verified: Boolean(opts.profile?.completed_jobs),
+      verified: Boolean(opts.requesterProfile?.completed_jobs),
     },
+    solver: row.solver_id
+      ? {
+          name: solverName,
+          initials: initials(solverName) || "SV",
+          rating: Number(solverRating.toFixed(1)),
+        }
+      : undefined,
     role,
     proofPhotos: opts.proofPhotos ?? [],
     submittedAt: row.submitted_at ? timeAgo(row.submitted_at) : undefined,
@@ -351,7 +364,8 @@ export async function loadRemoteState(
     const meta = nearMeta.get(row.id);
     return mapJob(row, {
       userId,
-      profile: profileMap.get(row.requester_id),
+      requesterProfile: profileMap.get(row.requester_id),
+      solverProfile: row.solver_id ? profileMap.get(row.solver_id) : undefined,
       distanceM: num(meta?.distance_m),
       lat: meta?.lat ?? undefined,
       lng: meta?.lng ?? undefined,
@@ -373,7 +387,8 @@ export async function loadRemoteState(
       const meta = nearMeta.get(row.id);
       return mapJob(row, {
         userId,
-        profile: profileMap.get(row.solver_id ?? row.requester_id),
+        requesterProfile: profileMap.get(row.requester_id),
+        solverProfile: row.solver_id ? profileMap.get(row.solver_id) : undefined,
         lat: meta?.lat ?? undefined,
         lng: meta?.lng ?? undefined,
         distanceM: num(meta?.distance_m),
@@ -394,13 +409,15 @@ export async function fetchJobById(
 ): Promise<Job | null> {
   const row = await getJob(client, jobId);
   if (!row) return null;
-  const [profile, proofs] = await Promise.all([
+  const [requesterProfile, solverProfile, proofs] = await Promise.all([
     getProfile(client, row.requester_id),
+    row.solver_id ? getProfile(client, row.solver_id) : Promise.resolve(null),
     listProofs(client, [jobId]),
   ]);
   return mapJob(row, {
     userId,
-    profile: profile ?? undefined,
+    requesterProfile: requesterProfile ?? undefined,
+    solverProfile: solverProfile ?? undefined,
     proofPhotos: proofs.map((proof) => proofLabel(proof.file_name, proof.storage_path)),
   });
 }

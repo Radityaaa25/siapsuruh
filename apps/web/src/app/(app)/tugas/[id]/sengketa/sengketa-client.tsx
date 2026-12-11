@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 
 const REASONS = [
@@ -35,6 +35,7 @@ export function SengketaClient() {
   const job = getJob(id);
   const [reason, setReason] = useState<(typeof REASONS)[number]["id"]>("hasil-tidak-sesuai");
   const [chronology, setChronology] = useState(job?.dispute?.chronology ?? "");
+  const [busy, setBusy] = useState(false);
 
   if (!job) {
     return (
@@ -50,16 +51,40 @@ export function SengketaClient() {
     );
   }
 
-  const existing = job.dispute;
+  if (job.role !== "requester") {
+    return (
+      <Card className="empty">
+        <div className="empty-icon">
+          <Icon name="gavel" />
+        </div>
+        <h3>Sengketa hanya bisa dibuka Requester</h3>
+        <p>Solver bisa menanggapi lewat chat. Bila perlu, hubungi admin.</p>
+        <Button asChild className="mt-12">
+          <Link href={`/tugas/${id}/chat`}>Buka Chat</Link>
+        </Button>
+      </Card>
+    );
+  }
 
-  function submit() {
+  const existing = job.dispute;
+  const canSubmit = job.status === "submitted";
+
+  async function submit() {
+    if (busy) return;
     if (chronology.trim().length < 20) {
       toast.error("Kronologi minimal 20 karakter agar admin bisa meninjau.");
       return;
     }
-    openDispute(id, reason, chronology.trim());
-    toast.success("Laporan sengketa dikirim. Admin akan meninjau dalam 1×24 jam.");
-    router.push("/tugasku");
+    setBusy(true);
+    try {
+      await openDispute(id, reason, chronology.trim());
+      toast.success("Laporan sengketa dikirim. Admin akan meninjau dalam 1×24 jam.");
+      router.push("/tugasku");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -170,7 +195,7 @@ export function SengketaClient() {
         <Card className="card--pad">
           <div className="card-head">
             <h2 style={{ fontSize: 14 }}>Bukti Solver</h2>
-            <Badge variant="outline">Dari {job.poster.name}</Badge>
+            <Badge variant="outline">Dari {job.solver?.name ?? "Solver"}</Badge>
           </div>
           <div className="photo-thumb" style={{ minHeight: 110 }}>
             <Icon name="image" className="icon--lg" />
@@ -220,8 +245,15 @@ export function SengketaClient() {
           <Button asChild variant="ghost" size="lg">
             <Link href={`/tugas/${id}/tinjau`}>Batal</Link>
           </Button>
-          <Button variant="danger" size="lg" className="grow" onClick={submit}>
-            <Icon name="gavel" /> {existing ? "Perbarui Laporan" : "Kirim Laporan Sengketa"}
+          <Button
+            variant="danger"
+            size="lg"
+            className="grow"
+            onClick={submit}
+            disabled={!canSubmit || busy}
+          >
+            <Icon name="gavel" />{" "}
+            {busy ? "Mengirim…" : existing ? "Perbarui Laporan" : "Kirim Laporan Sengketa"}
           </Button>
         </div>
       </div>

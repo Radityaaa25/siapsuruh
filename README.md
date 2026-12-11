@@ -112,7 +112,7 @@ Pengembangan dilakukan per-fase di branch terpisah.
 - [x] Alur end-to-end dasar (post → AI → publish → offer/claim → escrow/COD → check-in → bukti → review → selesai → sengketa).
 - [x] Negosiasi + chat + notifikasi realtime + limit kredit per akun.
 - [x] Hardening keamanan (revoke fungsi uang, rate limit, validasi input).
-- [ ] Perbaikan lifecycle core (identitas party, aksi async/rollback, guard status).
+- [x] Perbaikan lifecycle core (identitas party, aksi async/rollback, guard status).
 - [ ] Dua lokasi (pickup + tujuan), bukti di tiap titik, alamat lengkap + link Google Maps.
 - [ ] Foto di chat.
 - [ ] Optimasi performa (realtime berfilter, pagination feed).

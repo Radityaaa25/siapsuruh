@@ -23,6 +23,7 @@ export type Job = {
   skills: string[];
   checklist: ChecklistItem[];
   poster: { name: string; initials: string; rating: number; verified?: boolean };
+  solver?: { name: string; initials: string; rating: number };
   role?: "solver" | "requester" | "none";
   photos?: string[];
   proofPhotos?: string[];

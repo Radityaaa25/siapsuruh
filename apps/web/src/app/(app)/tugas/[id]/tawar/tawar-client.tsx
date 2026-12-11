@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 
 const CATEGORY_ICON: Record<string, string> = {
@@ -29,6 +29,7 @@ export function TawarClient() {
     existing?.amount ?? (job ? Math.round((job.price * 1.2) / 1_000) * 1_000 : 50_000),
   );
   const [message, setMessage] = useState(existing?.message ?? "");
+  const [busy, setBusy] = useState(false);
 
   if (!job) {
     return (
@@ -47,14 +48,51 @@ export function TawarClient() {
   const min = Math.max(10_000, Math.round((job.price * 0.5) / 1_000) * 1_000);
   const max = Math.round((job.price * 1.5) / 1_000) * 1_000;
 
-  function submit() {
+  if (job.role === "requester") {
+    return (
+      <Card className="empty">
+        <div className="empty-icon">
+          <Icon name="lock" />
+        </div>
+        <h3>Ini tugasmu sendiri</h3>
+        <p>Tunggu tawaran dari Solver, lalu jawab lewat chat.</p>
+        <Button asChild className="mt-12">
+          <Link href={`/tugas/${id}/chat`}>Buka Chat</Link>
+        </Button>
+      </Card>
+    );
+  }
+
+  if (job.status !== "open") {
+    return (
+      <Card className="empty">
+        <div className="empty-icon">
+          <Icon name="lock" />
+        </div>
+        <h3>Tugas sudah tidak menerima tawaran</h3>
+        <p>Status tugas saat ini: {job.status}.</p>
+        <Button asChild className="mt-12">
+          <Link href={`/tugas/${id}`}>Kembali ke tugas</Link>
+        </Button>
+      </Card>
+    );
+  }
+
+  async function submit() {
     if (amount < min || amount > max) {
       toast.error(`Nominal harus antara ${formatRupiah(min)} dan ${formatRupiah(max)}.`);
       return;
     }
-    makeOffer(id, amount, message.trim());
-    toast.success("Tawaran terkirim. Menunggu jawaban requester.");
-    router.push(`/tugas/${id}/chat`);
+    setBusy(true);
+    try {
+      await makeOffer(id, amount, message.trim());
+      toast.success("Tawaran terkirim. Menunggu jawaban requester.");
+      router.push(`/tugas/${id}/chat`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -236,8 +274,8 @@ export function TawarClient() {
           <Button asChild variant="ghost" size="lg">
             <Link href={`/tugas/${id}`}>Batal</Link>
           </Button>
-          <Button size="lg" className="grow" onClick={submit}>
-            <Icon name="send" /> Kirim Tawaran
+          <Button size="lg" className="grow" onClick={submit} disabled={busy}>
+            <Icon name="send" /> {busy ? "Mengirim…" : "Kirim Tawaran"}
           </Button>
         </div>
       </div>

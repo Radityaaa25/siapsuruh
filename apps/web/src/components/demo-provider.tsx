@@ -9,6 +9,7 @@ import {
   markNotificationRead,
   openDispute as openDisputeRpc,
   redeemPoints,
+  requestRevision as requestRevisionRpc,
   respondOffer as respondOfferRpc,
   sendJobMessage,
   startJob as startJobRpc,
@@ -81,21 +82,22 @@ type DemoContextValue = {
     paymentMethod?: PaymentMethod,
   ) => Promise<Job>;
   claimJob: (id: string) => Promise<Job | undefined>;
-  makeOffer: (jobId: string, amount: number, message: string) => void;
+  makeOffer: (jobId: string, amount: number, message: string) => Promise<void>;
   respondOffer: (offerId: string, accept: boolean) => Promise<void>;
-  sendMessage: (jobId: string, text: string) => void;
-  checkIn: (jobId: string, accuracy?: number) => void;
+  sendMessage: (jobId: string, text: string) => Promise<void>;
+  checkIn: (jobId: string, lat: number, lng: number, accuracy?: number) => Promise<void>;
   toggleChecklist: (jobId: string, itemId: string) => void;
   uploadProof: (jobId: string, file: File) => Promise<void>;
-  submitProof: (jobId: string) => void;
-  confirmJob: (jobId: string) => void;
-  cancelJob: (jobId: string) => void;
-  openDispute: (jobId: string, reason: string, chronology: string) => void;
-  submitReview: (jobId: string, rating: number, comment?: string) => void;
+  submitProof: (jobId: string) => Promise<void>;
+  confirmJob: (jobId: string) => Promise<void>;
+  cancelJob: (jobId: string) => Promise<void>;
+  openDispute: (jobId: string, reason: string, chronology: string) => Promise<void>;
+  requestRevision: (jobId: string, note: string) => Promise<void>;
+  submitReview: (jobId: string, rating: number, comment?: string) => Promise<void>;
   topup: (amount: number) => void;
-  redeem: (points: number) => void;
-  markRead: (id: string) => void;
-  markAllRead: () => void;
+  redeem: (points: number) => Promise<void>;
+  markRead: (id: string) => Promise<void>;
+  markAllRead: () => Promise<void>;
   resetDemo: () => void;
   getJob: (id: string) => Job | undefined;
   loadJob: (id: string) => Promise<Job | null>;
@@ -277,17 +279,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const runRemote = useCallback(
-    (task: (client: SupabaseClient, id: string) => Promise<unknown>) => {
+    async (task: (client: SupabaseClient, id: string) => Promise<unknown>) => {
       const ctx = remoteContext();
       if (!ctx) return false;
-      void (async () => {
-        try {
-          await task(ctx.client, ctx.id);
-          await refreshRemote();
-        } catch (error) {
-          toast.error(errorMessage(error));
-        }
-      })();
+      await task(ctx.client, ctx.id);
+      await refreshRemote();
       return true;
     },
     [refreshRemote, remoteContext],
@@ -501,11 +497,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const makeOffer = useCallback(
-    (jobId: string, amount: number, message: string) => {
-      if (remoteContext()) {
-        runRemote((client) => submitOfferRpc(client, jobId, amount, message));
-        return;
-      }
+    async (jobId: string, amount: number, message: string) => {
+      if (await runRemote((client) => submitOfferRpc(client, jobId, amount, message))) return;
       setState((prev) => ({
         ...prev,
         offers: [
@@ -534,7 +527,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         ],
       }));
     },
-    [remoteContext, runRemote],
+    [runRemote],
   );
 
   const respondOffer = useCallback(
@@ -556,13 +549,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const sendMessage = useCallback(
-    (jobId: string, text: string) => {
+    async (jobId: string, text: string) => {
       const clean = text.trim();
       if (!clean) return;
-      if (remoteContext()) {
-        runRemote((client, id) => sendJobMessage(client, jobId, id, clean));
-        return;
-      }
+      if (await runRemote((client, id) => sendJobMessage(client, jobId, id, clean))) return;
       const mine: ChatMessage = { id: uid("msg"), from: "me", text: clean, time: nowTime() };
       setState((prev) => ({
         ...prev,
@@ -582,13 +572,12 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         }));
       }, 900);
     },
-    [remoteContext, runRemote],
+    [runRemote],
   );
 
   const checkIn = useCallback(
-    (jobId: string, accuracy = 12) => {
-      if (remoteContext()) {
-        runRemote((client) => startJobRpc(client, jobId, -6.9, 107.6, accuracy));
+    async (jobId: string, lat: number, lng: number, accuracy = 12) => {
+      if (await runRemote((client) => startJobRpc(client, jobId, lat, lng, accuracy))) {
         setState((prev) => ({
           ...prev,
           checkIn: { jobId, at: new Date().toISOString(), accuracy },
@@ -614,7 +603,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         ],
       }));
     },
-    [remoteContext, runRemote],
+    [runRemote],
   );
 
   const toggleChecklist = useCallback((jobId: string, itemId: string) => {
@@ -663,7 +652,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const submitProof = useCallback(
-    (jobId: string) => {
+    async (jobId: string) => {
       if (remoteContext()) {
         const job = findJob(state, jobId);
         const checklist =
@@ -672,8 +661,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             label: item.label,
             done: Boolean(item.done),
           })) ?? null;
-        runRemote((client) => submitJobRpc(client, jobId, checklist));
-        return;
+        if (await runRemote((client) => submitJobRpc(client, jobId, checklist))) return;
       }
       setState((prev) => ({
         ...prev,
@@ -699,11 +687,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const confirmJob = useCallback(
-    (jobId: string) => {
-      if (remoteContext()) {
-        runRemote((client) => confirmJobRpc(client, jobId));
-        return;
-      }
+    async (jobId: string) => {
+      if (await runRemote((client) => confirmJobRpc(client, jobId))) return;
       setState((prev) => {
         const job = prev.mine.find((item) => item.id === jobId);
         if (!job) return prev;
@@ -744,15 +729,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         };
       });
     },
-    [remoteContext, runRemote],
+    [runRemote],
   );
 
   const cancelJob = useCallback(
-    (jobId: string) => {
-      if (remoteContext()) {
-        runRemote((client) => cancelJobRpc(client, jobId, "Dibatalkan dari aplikasi"));
+    async (jobId: string) => {
+      if (await runRemote((client) => cancelJobRpc(client, jobId, "Dibatalkan dari aplikasi")))
         return;
-      }
       setState((prev) => {
         const job = findJob(prev, jobId);
         if (!job) return prev;
@@ -780,17 +763,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         };
       });
     },
-    [remoteContext, runRemote],
+    [runRemote],
   );
 
   const openDispute = useCallback(
-    (jobId: string, reason: string, chronology: string) => {
-      if (remoteContext()) {
-        runRemote((client) =>
+    async (jobId: string, reason: string, chronology: string) => {
+      if (
+        await runRemote((client) =>
           openDisputeRpc(client, jobId, `${reason}: ${chronology}`.slice(0, 500)),
-        );
+        )
+      )
         return;
-      }
       setState((prev) => ({
         ...prev,
         mine: prev.mine.map((job) =>
@@ -813,30 +796,54 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         ],
       }));
     },
-    [remoteContext, runRemote],
+    [runRemote],
+  );
+
+  const requestRevision = useCallback(
+    async (jobId: string, note: string) => {
+      if (await runRemote((client) => requestRevisionRpc(client, jobId, note))) return;
+      setState((prev) => ({
+        ...prev,
+        mine: prev.mine.map((job) =>
+          job.id === jobId ? { ...job, status: "in_progress", submittedAt: undefined } : job,
+        ),
+        notifications: [
+          {
+            id: uid("notif"),
+            title: "Revisi diminta",
+            body: "Solver akan memperbaiki pekerjaan sesuai catatanmu.",
+            time: "Baru saja",
+            icon: "refresh",
+            tone: "warning",
+            read: false,
+            href: `/tugas/${jobId}/chat`,
+          },
+          ...prev.notifications,
+        ],
+      }));
+    },
+    [runRemote],
   );
 
   const submitReview = useCallback(
-    (jobId: string, rating: number, comment?: string) => {
-      if (remoteContext()) {
-        runRemote(async (client, id) => {
-          const parties = await getJobParties(client, jobId);
-          const revieweeId = parties
-            ? parties.requester_id === id
-              ? parties.solver_id
-              : parties.requester_id
-            : null;
-          if (!revieweeId) throw new Error("Pihak tugas tidak ditemukan.");
-          await submitReviewRpc(client, {
-            jobId,
-            reviewerId: id,
-            revieweeId,
-            rating,
-            comment,
-          });
+    async (jobId: string, rating: number, comment?: string) => {
+      const handled = await runRemote(async (client, id) => {
+        const parties = await getJobParties(client, jobId);
+        const revieweeId = parties
+          ? parties.requester_id === id
+            ? parties.solver_id
+            : parties.requester_id
+          : null;
+        if (!revieweeId) throw new Error("Pihak tugas tidak ditemukan.");
+        await submitReviewRpc(client, {
+          jobId,
+          reviewerId: id,
+          revieweeId,
+          rating,
+          comment,
         });
-        return;
-      }
+      });
+      if (handled) return;
       setState((prev) => ({
         ...prev,
         mine: prev.mine.map((job) =>
@@ -844,7 +851,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         ),
       }));
     },
-    [remoteContext, runRemote],
+    [runRemote],
   );
 
   const topup = useCallback(
@@ -887,11 +894,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const redeem = useCallback(
-    (points: number) => {
-      if (remoteContext()) {
-        runRemote((client) => redeemPoints(client, points));
-        return;
-      }
+    async (points: number) => {
+      if (await runRemote((client) => redeemPoints(client, points))) return;
       setState((prev) => {
         if (points > prev.points) return prev;
         const value = points * 10;
@@ -927,15 +931,12 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         };
       });
     },
-    [remoteContext, runRemote],
+    [runRemote],
   );
 
   const markRead = useCallback(
-    (id: string) => {
-      if (remoteContext()) {
-        runRemote((client, userId) => markNotificationRead(client, userId, id));
-        return;
-      }
+    async (id: string) => {
+      if (await runRemote((client, userId) => markNotificationRead(client, userId, id))) return;
       setState((prev) => ({
         ...prev,
         notifications: prev.notifications.map((item) =>
@@ -943,19 +944,16 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         ),
       }));
     },
-    [remoteContext, runRemote],
+    [runRemote],
   );
 
-  const markAllRead = useCallback(() => {
-    if (remoteContext()) {
-      runRemote((client, userId) => markAllNotificationsRead(client, userId));
-      return;
-    }
+  const markAllRead = useCallback(async () => {
+    if (await runRemote((client, userId) => markAllNotificationsRead(client, userId))) return;
     setState((prev) => ({
       ...prev,
       notifications: prev.notifications.map((item) => ({ ...item, read: true })),
     }));
-  }, [remoteContext, runRemote]);
+  }, [runRemote]);
 
   const resetDemo = useCallback(() => {
     window.localStorage.removeItem(STORAGE_KEY);
@@ -1013,6 +1011,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       confirmJob,
       cancelJob,
       openDispute,
+      requestRevision,
       submitReview,
       topup,
       redeem,
@@ -1045,6 +1044,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       confirmJob,
       cancelJob,
       openDispute,
+      requestRevision,
       submitReview,
       topup,
       redeem,
