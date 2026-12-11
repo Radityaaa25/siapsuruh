@@ -30,7 +30,9 @@ export async function getProfile(client: SupabaseClient, userId: string) {
   return unwrap(
     await client
       .from("user_profiles")
-      .select("id,full_name,avatar_url,bio,avg_rating,rating_count,completed_jobs,level")
+      .select(
+        "id,full_name,avatar_url,bio,avg_rating,rating_count,completed_jobs,level,phone_verified_at,identity_status",
+      )
       .eq("id", userId)
       .maybeSingle<ProfileRow>(),
   );
@@ -130,7 +132,9 @@ export async function listProfiles(client: SupabaseClient, ids: string[]) {
     unwrap(
       await client
         .from("user_profiles")
-        .select("id,full_name,avatar_url,bio,avg_rating,rating_count,completed_jobs,level")
+        .select(
+          "id,full_name,avatar_url,bio,avg_rating,rating_count,completed_jobs,level,phone_verified_at,identity_status",
+        )
         .in("id", unique)
         .returns<ProfileRow[]>(),
     ) ?? []

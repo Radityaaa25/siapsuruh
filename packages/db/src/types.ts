@@ -11,6 +11,8 @@ export type ProfileRow = {
   rating_count: number;
   completed_jobs: number;
   level: "bronze" | "silver" | "gold";
+  phone_verified_at: string | null;
+  identity_status: "unverified" | "pending" | "verified" | "rejected";
 };
 
 export type AccountRow = {

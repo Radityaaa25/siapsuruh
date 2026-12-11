@@ -676,6 +676,34 @@ async function main() {
   );
   assert("job report created", typeof report.id, "string");
 
+  // --- Fase A: flag-gated identity verification
+  await q(
+    "update public.app_settings set value = '10000'::jsonb where key = 'require_identity_over_idr'",
+  );
+  const trustReq = await createUser("trustreq@example.com", "Trust Requester");
+  const trustSolver = await createUser("trustsolver@example.com", "Trust Solver");
+  await q("update public.user_accounts set wallet_balance_idr = 100000 where user_id = $1", [
+    trustReq,
+  ]);
+  await setActor(trustReq);
+  const trustJob = await createJob(trustReq, "Uji verifikasi", 20000);
+  await setActor(trustSolver);
+  let trustErr = "";
+  try {
+    await one("select * from public.claim_job($1)", [trustJob]);
+  } catch (error) {
+    trustErr = error.message;
+  }
+  assert("identity gate blocks unverified", trustErr.includes("IDENTITY_REQUIRED"), true);
+  await q("update public.user_profiles set identity_status = 'verified' where id = $1", [
+    trustSolver,
+  ]);
+  const trustClaim = await one("select status from public.claim_job($1)", [trustJob]);
+  assert("identity gate allows verified", trustClaim.status, "funded");
+  await q(
+    "update public.app_settings set value = '0'::jsonb where key = 'require_identity_over_idr'",
+  );
+
   // --- privilege hardening: money-moving RPCs are server-only
   const acl = await one(
     `select

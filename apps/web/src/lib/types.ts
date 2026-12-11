@@ -102,6 +102,8 @@ export type Profile = {
   completed: number;
   level: "Bronze" | "Silver" | "Gold";
   verified: boolean;
+  phoneVerified?: boolean;
+  identityStatus?: "unverified" | "pending" | "verified" | "rejected";
   skills: string[];
   completionRate: number;
   pointsToNext: string;

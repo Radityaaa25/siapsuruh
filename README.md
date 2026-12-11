@@ -118,4 +118,4 @@ Pengembangan dilakukan per-fase di branch terpisah.
 - [x] Optimasi performa (realtime berfilter, pagination feed).
 - [x] Fitur profil.
 - [x] Keamanan fisik (lapor/blokir, tombol SOS + bagikan lokasi).
-- [ ] Verifikasi kepercayaan (email/phone/identitas) + badge jujur.
+- [x] Verifikasi kepercayaan (email/phone/identitas) + badge jujur.

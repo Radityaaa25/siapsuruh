@@ -352,6 +352,72 @@ export function ProfilClient() {
             </Button>
           </Card>
 
+          <Card className="card--pad">
+            <div className="card-head">
+              <h2>Verifikasi &amp; kepercayaan</h2>
+              <Badge
+                variant={state.profile.verified ? "success" : "outline"}
+                icon={state.profile.verified ? "check-circle" : "gpp-maybe"}
+              >
+                {state.profile.verified ? "Terverifikasi" : "Belum"}
+              </Badge>
+            </div>
+            <p className="small muted">
+              Verifikasi identitas menjaga keamanan tugas offline dan mencegah penipuan. Kami tidak
+              menyimpan foto dokumenmu.
+            </p>
+            <div className="setting-row">
+              <span className="s-ico">
+                <Icon name="install-mobile" />
+              </span>
+              <div className="grow">
+                <div className="s-title">Nomor telepon</div>
+                <div className="s-sub">
+                  {state.profile.phoneVerified ? "Terverifikasi" : "Belum diverifikasi"}
+                </div>
+              </div>
+              {state.profile.phoneVerified ? (
+                <Badge variant="success">Aktif</Badge>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => toast.info("Verifikasi telepon segera hadir.")}
+                >
+                  Verifikasi
+                </Button>
+              )}
+            </div>
+            <div className="setting-row">
+              <span className="s-ico">
+                <Icon name="user" />
+              </span>
+              <div className="grow">
+                <div className="s-title">Identitas (KTP)</div>
+                <div className="s-sub">
+                  {state.profile.identityStatus === "verified"
+                    ? "Terverifikasi"
+                    : state.profile.identityStatus === "pending"
+                      ? "Sedang ditinjau"
+                      : state.profile.identityStatus === "rejected"
+                        ? "Ditolak, coba lagi"
+                        : "Belum diverifikasi"}
+                </div>
+              </div>
+              {state.profile.identityStatus === "verified" ? (
+                <Badge variant="success">Aktif</Badge>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => toast.info("Verifikasi identitas segera hadir.")}
+                >
+                  Mulai
+                </Button>
+              )}
+            </div>
+          </Card>
+
           <Card className="card--pad" id="pengaturan">
             <div className="card-head">
               <h2>Pengaturan</h2>

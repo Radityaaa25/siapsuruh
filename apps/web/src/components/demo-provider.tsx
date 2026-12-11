@@ -155,6 +155,8 @@ const RPC_ERROR_TEXT: [string, string][] = [
   ["CANNOT_CLAIM_OWN_JOB", "Ini tugasmu sendiri, tidak bisa diambil."],
   ["JOB_TAKEN", "Tugas sudah diambil orang lain."],
   ["BLOCKED", "Kamu atau pihak ini saling memblokir, jadi tugas tidak bisa diambil."],
+  ["PHONE_REQUIRED", "Verifikasi nomor telepon dulu untuk tugas COD."],
+  ["IDENTITY_REQUIRED", "Verifikasi identitas dulu untuk tugas ini. Buka Profil → Verifikasi."],
   ["JOB_NOT_FOUND", "Tugas tidak ditemukan."],
   ["TOO_MANY_ACTIVE_JOBS", "Maksimal 2 tugas aktif. Selesaikan dulu salah satunya."],
   ["ACCOUNT_SUSPENDED", "Akunmu sedang dibekukan."],
