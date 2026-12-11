@@ -42,6 +42,7 @@ export function ProfilClient() {
   const [bio, setBio] = useState(state.profile.bio);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
 
@@ -121,6 +122,8 @@ export function ProfilClient() {
   }
 
   async function startVerification() {
+    if (verifying) return;
+    setVerifying(true);
     try {
       const url = await startIdentityVerification();
       if (/^https?:\/\//.test(url)) {
@@ -130,6 +133,7 @@ export function ProfilClient() {
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Gagal memulai verifikasi.");
+      setVerifying(false);
     }
   }
 
@@ -482,8 +486,8 @@ export function ProfilClient() {
               {state.profile.identityStatus === "verified" ? (
                 <Badge variant="success">Aktif</Badge>
               ) : (
-                <Button variant="ghost" size="sm" onClick={startVerification}>
-                  Mulai
+                <Button variant="ghost" size="sm" onClick={startVerification} disabled={verifying}>
+                  {verifying ? "Memuat…" : "Mulai"}
                 </Button>
               )}
             </div>

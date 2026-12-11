@@ -37,6 +37,7 @@ export function TugaskuClient() {
   const [role, setRole] = useState<"requester" | "solver">("requester");
   const [status, setStatus] = useState("aktif");
   const [cancelTarget, setCancelTarget] = useState<Job | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const requester = useMemo(
     () => state.mine.filter((job) => job.role === "requester"),
@@ -54,13 +55,16 @@ export function TugaskuClient() {
   );
 
   async function confirmCancel() {
-    if (!cancelTarget) return;
+    if (!cancelTarget || cancelling) return;
+    setCancelling(true);
     try {
       await cancelJob(cancelTarget.id);
       toast.success("Tugas dibatalkan. Dana escrow dikembalikan sesuai ketentuan.");
       setCancelTarget(null);
     } catch (error) {
       toast.error(errorMessage(error));
+    } finally {
+      setCancelling(false);
     }
   }
 
@@ -404,8 +408,14 @@ export function TugaskuClient() {
               >
                 Jangan batalkan
               </Button>
-              <Button variant="danger" size="lg" className="grow" onClick={confirmCancel}>
-                Konfirmasi
+              <Button
+                variant="danger"
+                size="lg"
+                className="grow"
+                onClick={confirmCancel}
+                disabled={cancelling}
+              >
+                {cancelling ? "Membatalkan…" : "Konfirmasi"}
               </Button>
             </div>
           </div>

@@ -20,12 +20,17 @@ const MONEY_ICONS = new Set(["payments", "wallet", "star-fill", "sparkles"]);
 export function NotifikasiClient() {
   const { state, markRead, markAllRead, unread } = useDemo();
   const [filter, setFilter] = useState("semua");
+  const [marking, setMarking] = useState(false);
 
   const handleRead = (id: string) => {
     void markRead(id).catch((error) => toast.error(errorMessage(error)));
   };
   const handleAllRead = () => {
-    void markAllRead().catch((error) => toast.error(errorMessage(error)));
+    if (marking) return;
+    setMarking(true);
+    void markAllRead()
+      .catch((error) => toast.error(errorMessage(error)))
+      .finally(() => setMarking(false));
   };
 
   const shown = useMemo(
@@ -98,7 +103,7 @@ export function NotifikasiClient() {
             {unread > 0 ? <Badge variant="primary">{unread}</Badge> : null}
           </div>
         </div>
-        <Button variant="ghost" size="sm" onClick={handleAllRead}>
+        <Button variant="ghost" size="sm" onClick={handleAllRead} disabled={marking}>
           <Icon name="check" /> Tandai dibaca
         </Button>
       </div>

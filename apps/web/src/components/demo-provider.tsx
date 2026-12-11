@@ -201,6 +201,7 @@ async function uploadChatPhoto(jobId: string, file: File): Promise<string> {
 export function DemoProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DemoState>(seedState);
   const [hydrated, setHydrated] = useState(false);
+  const [ready, setReady] = useState(false);
   const [remoteUserId, setRemoteUserId] = useState<string | null>(null);
   const [feedHasMore, setFeedHasMore] = useState(false);
   const remoteUserIdRef = useRef<string | null>(null);
@@ -216,11 +217,15 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setState(seedState);
     } finally {
       setHydrated(true);
+      // Demo mode (no Supabase configured): render immediately from local state.
+      if (!getBrowserSupabase()) setReady(true);
     }
   }, []);
 
   useEffect(() => {
     if (!hydrated || remoteUserId) return;
+    // Never persist demo/seed state when a real backend is configured.
+    if (getBrowserSupabase()) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -247,12 +252,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     if (!client) return;
     supabaseRef.current = client;
     let active = true;
-    client.auth.getUser().then((result: { data: { user: { id: string } | null } }) => {
+    client.auth.getUser().then(async (result: { data: { user: { id: string } | null } }) => {
       const user = result.data.user;
-      if (!active || !user) return;
+      if (!active) return;
+      if (!user) {
+        setReady(true);
+        return;
+      }
       remoteUserIdRef.current = user.id;
       setRemoteUserId(user.id);
-      void refreshRemote(user.id);
+      await refreshRemote(user.id);
+      if (active) setReady(true);
     });
     return () => {
       active = false;
@@ -1322,6 +1332,30 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       getChatMessages,
     ],
   );
+
+  if (!ready) {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          background: "var(--surface, #f6f7f9)",
+        }}
+      >
+        <div style={{ display: "grid", gap: 12, justifyItems: "center" }}>
+          <span
+            className="skeleton"
+            aria-hidden="true"
+            style={{ width: 56, height: 56, borderRadius: "50%" }}
+          />
+          <span className="tiny muted" role="status">
+            Memuat data akun…
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return <DemoContext.Provider value={value}>{children}</DemoContext.Provider>;
 }

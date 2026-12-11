@@ -28,6 +28,7 @@ export function SafetyActions({
   const [reason, setReason] = useState(REASONS[0]?.value ?? "lainnya");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [toggling, setToggling] = useState(false);
   const blocked = Boolean(otherUserId && (state.blockedUserIds ?? []).includes(otherUserId));
 
   async function sendReport() {
@@ -45,7 +46,8 @@ export function SafetyActions({
   }
 
   async function toggleBlock() {
-    if (!otherUserId) return;
+    if (!otherUserId || toggling) return;
+    setToggling(true);
     try {
       if (blocked) {
         await unblockUser(otherUserId);
@@ -56,6 +58,8 @@ export function SafetyActions({
       }
     } catch (error) {
       toast.error(errorMessage(error));
+    } finally {
+      setToggling(false);
     }
   }
 
@@ -129,9 +133,13 @@ export function SafetyActions({
               {otherUserId ? (
                 <>
                   <div className="divider" />
-                  <Button variant="outline" block onClick={toggleBlock}>
+                  <Button variant="outline" block onClick={toggleBlock} disabled={toggling}>
                     <Icon name={blocked ? "user" : "x"} />{" "}
-                    {blocked ? `Buka blokir ${otherName}` : `Blokir ${otherName}`}
+                    {toggling
+                      ? "Memproses…"
+                      : blocked
+                        ? `Buka blokir ${otherName}`
+                        : `Blokir ${otherName}`}
                   </Button>
                 </>
               ) : null}

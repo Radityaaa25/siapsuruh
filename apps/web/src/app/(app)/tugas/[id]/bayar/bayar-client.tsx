@@ -44,6 +44,7 @@ export function BayarClient() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
   const job = jobId ? getJob(jobId) : undefined;
   const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY ?? "";
 
@@ -160,8 +161,11 @@ export function BayarClient() {
           {pending || error ? (
             <Button
               block
+              disabled={busy || checking}
               onClick={() => {
+                if (checking) return;
                 void (async () => {
+                  setChecking(true);
                   if (orderId) {
                     try {
                       const response = await fetch(
