@@ -9,6 +9,7 @@ import { useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 import { CATEGORY_LABELS } from "@/lib/job-meta";
 import { getBrowserSupabase } from "@/lib/supabase/browser";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import type { Review } from "@/lib/types";
 
 const SAMPLE_REVIEWS: Review[] = [
@@ -52,7 +53,11 @@ export function ProfilClient() {
     }
   }, [editing]);
 
-  const reviews = state.reviews?.length ? state.reviews : SAMPLE_REVIEWS;
+  const reviews = state.reviews?.length
+    ? state.reviews
+    : isSupabaseConfigured()
+      ? []
+      : SAMPLE_REVIEWS;
   const skills = useMemo(() => {
     if (state.profile.skills.length) return state.profile.skills;
     const set = new Set<string>();
@@ -272,7 +277,8 @@ export function ProfilClient() {
                 </div>
               ) : null}
               <div className="row gap-6 mt-12 tiny" style={{ justifyContent: "center" }}>
-                <Icon name="map-pin" className="icon--sm" /> Area aktif: {state.profile.area}
+                <Icon name="map-pin" className="icon--sm" /> Area aktif:{" "}
+                {state.profile.area || "Belum diatur"}
               </div>
             </div>
             <div className="divider" />

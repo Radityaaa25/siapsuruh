@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
+import { JobPageLoading, useEnsureJob } from "@/lib/use-ensure-job";
 
 const REASONS = [
   {
@@ -31,11 +32,13 @@ export function SengketaClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
-  const { getJob, openDispute } = useDemo();
-  const job = getJob(id);
+  const { openDispute } = useDemo();
+  const { job, loading } = useEnsureJob(id);
   const [reason, setReason] = useState<(typeof REASONS)[number]["id"]>("hasil-tidak-sesuai");
   const [chronology, setChronology] = useState(job?.dispute?.chronology ?? "");
   const [busy, setBusy] = useState(false);
+
+  if (!job && loading) return <JobPageLoading />;
 
   if (!job) {
     return (

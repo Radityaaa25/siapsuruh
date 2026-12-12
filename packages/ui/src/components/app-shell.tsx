@@ -45,6 +45,7 @@ export function AppShell({
   points = 480,
   unread = 3,
   noBottom = false,
+  onSignOut,
 }: {
   children: ReactNode;
   className?: string;
@@ -53,6 +54,7 @@ export function AppShell({
   points?: number;
   unread?: number;
   noBottom?: boolean;
+  onSignOut?: () => void;
 }) {
   const pathname = usePathname();
   const initials =
@@ -127,9 +129,20 @@ export function AppShell({
               <div className="u-name">{user.name}</div>
               <div className="u-meta">{user.meta ?? `${points} poin`}</div>
             </div>
-            <Link href="/masuk" className="icon-btn icon-btn--plain" aria-label="Keluar">
-              <Icon name="logout" />
-            </Link>
+            {onSignOut ? (
+              <button
+                type="button"
+                className="icon-btn icon-btn--plain"
+                aria-label="Keluar"
+                onClick={onSignOut}
+              >
+                <Icon name="logout" />
+              </button>
+            ) : (
+              <Link href="/masuk" className="icon-btn icon-btn--plain" aria-label="Keluar">
+                <Icon name="logout" />
+              </Link>
+            )}
           </div>
         </aside>
 

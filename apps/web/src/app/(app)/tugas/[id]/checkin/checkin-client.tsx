@@ -7,16 +7,19 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import { SosActions } from "@/components/safety-actions";
+import { JobPageLoading, useEnsureJob } from "@/lib/use-ensure-job";
 import { useUserLocation } from "@/lib/use-user-location";
 
 export function CheckinClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
-  const { getJob, checkIn } = useDemo();
+  const { checkIn } = useDemo();
   const { requestGps } = useUserLocation();
-  const job = getJob(id);
+  const { job, loading: jobLoading } = useEnsureJob(id);
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+
+  if (!job && jobLoading) return <JobPageLoading />;
 
   if (!job) {
     return (

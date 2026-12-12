@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
+import { JobPageLoading, useEnsureJob } from "@/lib/use-ensure-job";
 
 const CATEGORY_ICON: Record<string, string> = {
   "angkut-barang": "package",
@@ -22,14 +23,16 @@ export function TawarClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
-  const { state, getJob, makeOffer } = useDemo();
-  const job = getJob(id);
+  const { state, makeOffer } = useDemo();
+  const { job, loading } = useEnsureJob(id);
   const existing = state.offers.find((offer) => offer.jobId === id);
   const [amount, setAmount] = useState(
     existing?.amount ?? (job ? Math.round((job.price * 1.2) / 1_000) * 1_000 : 50_000),
   );
   const [message, setMessage] = useState(existing?.message ?? "");
   const [busy, setBusy] = useState(false);
+
+  if (!job && loading) return <JobPageLoading />;
 
   if (!job) {
     return (

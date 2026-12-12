@@ -9,6 +9,7 @@ import { errorMessage, useDemo } from "@/components/demo-provider";
 import { SafetyActions } from "@/components/safety-actions";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
+import { JobPageLoading, useEnsureJob } from "@/lib/use-ensure-job";
 
 const CATEGORY_ICON: Record<string, string> = {
   "angkut-barang": "package",
@@ -33,8 +34,8 @@ function stepsFor(job: Job): Step[] {
 export function ChatClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
-  const { state, getJob, getChatMessages, sendMessage, respondOffer } = useDemo();
-  const job = getJob(id);
+  const { state, getChatMessages, sendMessage, respondOffer } = useDemo();
+  const { job, loading } = useEnsureJob(id);
   const messages = getChatMessages(id);
   const jobOffers = state.offers.filter((offer) => offer.jobId === id);
   const [text, setText] = useState("");
@@ -47,6 +48,8 @@ export function ChatClient() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, []);
 
+  if (!job && loading) return <JobPageLoading />;
+
   if (!job) {
     return (
       <Card className="empty">
@@ -57,6 +60,23 @@ export function ChatClient() {
         <p>Tugas ini mungkin sudah tidak tersedia.</p>
         <Button asChild className="mt-12">
           <Link href="/tugasku">Kembali ke Tugasku</Link>
+        </Button>
+      </Card>
+    );
+  }
+
+  const isParty = job.role === "requester" || job.role === "solver";
+  const hasBid = state.offers.some((offer) => offer.jobId === id);
+  if (!isParty && !hasBid) {
+    return (
+      <Card className="empty">
+        <div className="empty-icon">
+          <Icon name="lock" />
+        </div>
+        <h3>Chat bersifat privat</h3>
+        <p>Hanya Requester, Solver, atau Solver yang menawar yang bisa membuka chat ini.</p>
+        <Button asChild className="mt-12">
+          <Link href="/beranda">Kembali</Link>
         </Button>
       </Card>
     );
