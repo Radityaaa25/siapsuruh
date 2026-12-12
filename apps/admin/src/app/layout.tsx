@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Instrument_Sans, Plus_Jakarta_Sans, Source_Code_Pro } from "next/font/google";
 import { Toaster } from "sonner";
+import { AdminShell } from "../components/admin-shell";
 import "@siapsuruh/ui/styles/globals.css";
 
 const display = Plus_Jakarta_Sans({
@@ -34,7 +35,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <html lang="id" className={`${display.variable} ${body.variable} ${mono.variable}`}>
       <body>
-        {children}
+        <AdminShell>{children}</AdminShell>
         <Toaster position="top-center" richColors closeButton />
       </body>
     </html>
