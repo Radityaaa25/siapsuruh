@@ -165,6 +165,29 @@ export const ReviewInput = z.object({
 });
 export type ReviewInput = z.infer<typeof ReviewInput>;
 
+export const AdminReviewJobInput = z
+  .object({
+    jobId: z.string().uuid(),
+    approve: z.boolean(),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .superRefine((input, context) => {
+    if (!input.approve && !input.reason) {
+      context.addIssue({
+        code: "custom",
+        message: "Alasan penolakan wajib diisi.",
+        path: ["reason"],
+      });
+    }
+  });
+export type AdminReviewJobInput = z.infer<typeof AdminReviewJobInput>;
+
+export const AdminReviewCursor = z.object({
+  createdAt: z.string().datetime({ offset: true }),
+  id: z.string().uuid(),
+});
+export type AdminReviewCursor = z.infer<typeof AdminReviewCursor>;
+
 export const DisputeInput = z.object({
   jobId: z.string().min(1),
   reason: z.enum([
