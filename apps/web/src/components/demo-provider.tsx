@@ -12,6 +12,7 @@ import {
   redeemPoints,
   reportJob as reportJobRpc,
   requestRevision as requestRevisionRpc,
+  requestWithdrawal as requestWithdrawalRpc,
   respondOffer as respondOfferRpc,
   sendJobMessage,
   startJob as startJobRpc,
@@ -118,6 +119,7 @@ type DemoContextValue = {
   startIdentityVerification: () => Promise<string>;
   topup: (amount: number) => void;
   redeem: (points: number) => Promise<void>;
+  withdraw: (amount: number) => Promise<void>;
   markRead: (id: string) => Promise<void>;
   markAllRead: () => Promise<void>;
   resetDemo: () => void;
@@ -1195,6 +1197,47 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [runRemote],
   );
 
+  const withdraw = useCallback(
+    async (amount: number) => {
+      if (amount <= 0) throw new Error("Nominal penarikan tidak valid.");
+      if (amount > state.balance) throw new Error("Saldo tidak cukup.");
+      if (await runRemote((client) => requestWithdrawalRpc(client, amount))) return;
+      setState((prev) => {
+        if (amount > prev.balance) return prev;
+        return {
+          ...prev,
+          balance: prev.balance - amount,
+          ledger: [
+            {
+              id: uid("ledger"),
+              title: "Penarikan saldo",
+              detail: "Diajukan ke rekening",
+              amount: -amount,
+              time: "Baru saja",
+              tone: "out",
+              status: "Diproses",
+            },
+            ...prev.ledger,
+          ],
+          notifications: [
+            {
+              id: uid("notif"),
+              title: "Penarikan diajukan",
+              body: `${new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(amount)} sedang diproses.`,
+              time: "Baru saja",
+              icon: "payments",
+              tone: "info",
+              read: false,
+              href: "/dompet",
+            },
+            ...prev.notifications,
+          ],
+        };
+      });
+    },
+    [runRemote, state.balance],
+  );
+
   const markRead = useCallback(
     async (id: string) => {
       if (await runRemote((client, userId) => markNotificationRead(client, userId, id))) return;
@@ -1284,6 +1327,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       startIdentityVerification,
       topup,
       redeem,
+      withdraw,
       markRead,
       markAllRead,
       resetDemo,
@@ -1325,6 +1369,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       startIdentityVerification,
       topup,
       redeem,
+      withdraw,
       markRead,
       markAllRead,
       resetDemo,
