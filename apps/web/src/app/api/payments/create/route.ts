@@ -12,7 +12,7 @@ import { getServerSupabase } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const limited = guard(request, "payment-create", 20, 60_000);
+  const limited = await guard(request, "payment-create", 20, 60_000);
   if (limited) return limited;
 
   if (!midtransConfigured()) {
@@ -98,10 +98,8 @@ export async function POST(request: Request) {
       customerEmail: user.email ?? undefined,
     });
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Gagal membuat pembayaran." },
-      { status: 502 },
-    );
+    console.error("[payments/create]", error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: "Gagal membuat pembayaran." }, { status: 502 });
   }
 
   const inserted = await admin.from("payments").insert({

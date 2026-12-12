@@ -147,7 +147,7 @@ export default function AdminPage() {
           </span>
           <Link
             className="icon-btn icon-btn--plain"
-            href="http://localhost:3000"
+            href={process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ?? "/"}
             aria-label="Keluar"
           >
             <Icon name="logout" />

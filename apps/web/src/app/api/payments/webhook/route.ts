@@ -18,7 +18,7 @@ type Payload = {
 };
 
 export async function POST(request: Request) {
-  const limited = guard(request, "payments-webhook", 120, 60_000);
+  const limited = await guard(request, "payments-webhook", 120, 60_000);
   if (limited) return limited;
 
   const parsed = await readJson<Payload>(request, MAX_BODY);

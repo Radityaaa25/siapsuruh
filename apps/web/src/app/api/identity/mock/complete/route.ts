@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   if (!isDemoMode() || identityMode() !== "mock") {
     return NextResponse.json({ error: "Tidak tersedia." }, { status: 404 });
   }
-  const limited = guard(request, "identity-mock", 20, 600_000);
+  const limited = await guard(request, "identity-mock", 20, 600_000);
   if (limited) return limited;
 
   let body: { sessionId?: string };
@@ -55,7 +55,8 @@ export async function POST(request: Request) {
     p_ref: body.sessionId,
   });
   if (result.error) {
-    return NextResponse.json({ error: result.error.message }, { status: 400 });
+    console.error("[identity/mock] complete", result.error.message);
+    return NextResponse.json({ error: "Gagal menyelesaikan verifikasi." }, { status: 400 });
   }
   return NextResponse.json({ ok: true });
 }

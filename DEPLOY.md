@@ -23,19 +23,29 @@ Jangan pernah commit nilai secret (lihat bagian Keamanan). Isi placeholder `<...
 
 Ambil dari **Supabase Dashboard → Project Settings → API** (dan Google Cloud untuk OAuth).
 
-| Variable                               | Dipakai di  | Public?   | Keterangan                              |
-| -------------------------------------- | ----------- | --------- | --------------------------------------- |
-| `NEXT_PUBLIC_SUPABASE_URL`             | web, admin  | Ya        | `https://<project-ref>.supabase.co`     |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | web, admin  | Ya        | Publishable / anon key                  |
-| `SUPABASE_SECRET_KEY`                  | server only | **TIDAK** | Service role / secret key. Server only. |
-| `GROQ_API_KEY`                         | server only | **TIDAK** | Untuk fitur AI                          |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`       | web         | Ya        | Opsional, anti-bot                      |
-| `TURNSTILE_SECRET_KEY`                 | server only | **TIDAK** | Opsional                                |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`         | web         | Ya        | Opsional, push notif                    |
-| `VAPID_PRIVATE_KEY`                    | server only | **TIDAK** | Opsional                                |
-| `UPSTASH_REDIS_REST_URL`               | server only | Ya (URL)  | Opsional, rate limit                    |
-| `UPSTASH_REDIS_REST_TOKEN`             | server only | **TIDAK** | Opsional                                |
-| `SENTRY_AUTH_TOKEN`                    | build only  | **TIDAK** | Opsional, monitoring                    |
+| Variable                               | Dipakai di  | Public?   | Keterangan                                                                                                |
+| -------------------------------------- | ----------- | --------- | --------------------------------------------------------------------------------------------------------- |
+| `APP_MODE`                             | server only | **TIDAK** | `demo` (sandbox + eKYC mock) / `production` (fail closed). Bukan `NODE_ENV` — Vercel selalu `production`. |
+| `NEXT_PUBLIC_SUPABASE_URL`             | web, admin  | Ya        | `https://<project-ref>.supabase.co`                                                                       |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | web, admin  | Ya        | Publishable / anon key                                                                                    |
+| `SUPABASE_SECRET_KEY`                  | server only | **TIDAK** | Service role / secret key. Server only.                                                                   |
+| `GROQ_API_KEY`                         | server only | **TIDAK** | Untuk fitur AI                                                                                            |
+| `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY`      | web         | Ya        | Client key Midtrans (sesuai environment).                                                                 |
+| `MIDTRANS_SERVER_KEY`                  | server only | **TIDAK** | Server key Midtrans (rahasia).                                                                            |
+| `MIDTRANS_ENV`                         | server only | **TIDAK** | `sandbox` atau `production`. Tidak boleh beda environment dengan key di atas (salah → 401).               |
+| `IDENTITY_MODE`                        | server only | **TIDAK** | `mock` (demo) atau `vendor`.                                                                              |
+| `IDENTITY_PROVIDER`                    | server only | **TIDAK** | Nama adapter vendor (mis. `mock`).                                                                        |
+| `IDENTITY_API_URL`                     | server only | **TIDAK** | Endpoint vendor eKYC.                                                                                     |
+| `IDENTITY_API_KEY`                     | server only | **TIDAK** | Kunci vendor eKYC.                                                                                        |
+| `IDENTITY_WEBHOOK_SECRET`              | server only | **TIDAK** | Wajib saat production; webhook eKYC ditolak tanpa ini. Random 32-byte hex.                                |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`       | web         | Ya        | Opsional, anti-bot                                                                                        |
+| `TURNSTILE_SECRET_KEY`                 | server only | **TIDAK** | Opsional                                                                                                  |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`         | web         | Ya        | Opsional, push notif                                                                                      |
+| `VAPID_PRIVATE_KEY`                    | server only | **TIDAK** | Opsional                                                                                                  |
+| `UPSTASH_REDIS_REST_URL`               | server only | Ya (URL)  | Opsional, rate limit lintas-instance                                                                      |
+| `UPSTASH_REDIS_REST_TOKEN`             | server only | **TIDAK** | Opsional                                                                                                  |
+
+> `APP_MODE=demo` = pembayaran Midtrans sandbox (tanpa uang asli) + eKYC mock. Untuk uang asli, set `APP_MODE=production`, `MIDTRANS_ENV=production`, dan key Midtrans production. Saat `production`, endpoint eKYC mock dan webhook tanpa secret akan ditolak.
 
 Template sudah ada di `apps/web/.env.example` dan `apps/admin/.env.example`.
 
@@ -46,6 +56,10 @@ Template sudah ada di `apps/web/.env.example` dan `apps/admin/.env.example`.
 ## 3. Setup Supabase untuk Production
 
 ### 3a. Jalankan schema & seed
+
+> **Penting:** aktifkan ekstensi **PostGIS** dan **pg_cron** di project Supabase
+> (Dashboard → **Database → Extensions**) **sebelum** menjalankan migrasi. Migrasi
+> pertama akan gagal kalau ekstensi ini belum aktif.
 
 Kalau project production belum punya tabel:
 
@@ -178,7 +192,7 @@ Yang sudah diterapkan di kode:
 
 - **Open redirect dicegah** — parameter `next` hanya boleh path internal (`safeNextPath`), menolak `//evil.com` dan URL absolut.
 - **Session dicek di server** — `proxy.ts` memvalidasi `getUser()` untuk semua route aplikasi, bukan sekadar cek cookie.
-- **Security headers** — `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `frame-ancestors 'none'`, HSTS (lihat `apps/web/next.config.ts`).
+- **Security headers** — `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `frame-ancestors 'none'`, HSTS. Dipasang di `apps/web`, `apps/landing`, dan `apps/admin` (`next.config.ts`). Admin juga memakai `X-Robots-Tag: noindex`.
 - **Anti-enumerasi akun** — magic link & reset password selalu membalas pesan generik ("kalau email terdaftar…").
 - **Magic link tidak auto-signup** — `shouldCreateUser: false`; akun baru hanya lewat form Daftar.
 - **Rate limit & CAPTCHA** — didukung via Supabase. Frontend otomatis menampilkan Turnstile **jika** `NEXT_PUBLIC_TURNSTILE_SITE_KEY` diisi.

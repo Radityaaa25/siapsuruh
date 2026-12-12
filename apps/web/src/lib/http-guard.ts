@@ -36,13 +36,51 @@ export function rateLimit(key: string, limit: number, windowMs: number) {
   return { ok: true, retryAfter: 0 };
 }
 
+/**
+ * Cross-instance fixed-window counter via the Upstash Redis REST API. Returns
+ * the new count, or null when Upstash is not configured/unreachable so the
+ * caller can fall back to the in-memory limiter.
+ */
+async function upstashIncr(key: string, windowMs: number): Promise<number | null> {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return null;
+  try {
+    const res = await fetch(`${url}/pipeline`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify([
+        ["INCR", key],
+        ["PEXPIRE", key, windowMs, "NX"],
+      ]),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as Array<{ result?: number }>;
+    const count = body?.[0]?.result;
+    return typeof count === "number" ? count : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Returns a 429 response when the caller exceeds the limit, otherwise null. */
-export function guard(request: Request, name: string, limit: number, windowMs = 60_000) {
-  const { ok, retryAfter } = rateLimit(`${name}:${clientIp(request)}`, limit, windowMs);
-  if (ok) return null;
+export async function guard(
+  request: Request,
+  name: string,
+  limit: number,
+  windowMs = 60_000,
+): Promise<Response | null> {
+  const key = `rl:${name}:${clientIp(request)}`;
+  const count = await upstashIncr(key, windowMs);
+  const result =
+    count === null
+      ? rateLimit(key, limit, windowMs)
+      : { ok: count <= limit, retryAfter: Math.ceil(windowMs / 1000) };
+  if (result.ok) return null;
   return NextResponse.json(
     { error: "Terlalu banyak permintaan. Coba lagi nanti." },
-    { status: 429, headers: { "Retry-After": String(retryAfter) } },
+    { status: 429, headers: { "Retry-After": String(result.retryAfter) } },
   );
 }
 

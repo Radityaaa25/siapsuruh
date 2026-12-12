@@ -15,7 +15,7 @@ const EXT: Record<string, string> = {
 };
 
 export async function POST(request: Request) {
-  const limited = guard(request, "proof", 20, 600_000);
+  const limited = await guard(request, "proof", 20, 600_000);
   if (limited) return limited;
   if (oversize(request, MAX_BODY)) {
     return NextResponse.json({ error: "Ukuran bukti melebihi batas." }, { status: 413 });
@@ -105,7 +105,8 @@ export async function POST(request: Request) {
     .from("proofs")
     .upload(path, buffer, { contentType, upsert: false });
   if (upload.error) {
-    return NextResponse.json({ error: upload.error.message }, { status: 400 });
+    console.error("[jobs/proof] upload", upload.error.message);
+    return NextResponse.json({ error: "Gagal mengunggah bukti." }, { status: 400 });
   }
 
   const insert = await admin.from("job_proofs").insert({
@@ -117,7 +118,8 @@ export async function POST(request: Request) {
     stop_id: input.stopId ?? null,
   });
   if (insert.error) {
-    return NextResponse.json({ error: insert.error.message }, { status: 400 });
+    console.error("[jobs/proof] insert", insert.error.message);
+    return NextResponse.json({ error: "Gagal menyimpan bukti." }, { status: 400 });
   }
 
   return NextResponse.json({ path });
