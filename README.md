@@ -22,7 +22,7 @@ Monorepo berbasis **pnpm workspace + Turborepo**. Aplikasi utama (Next.js 16) me
 | ----------------------- | ---------------------------------------------------------------------------- |
 | `apps/web`              | Aplikasi utama (Next.js 16, App Router) — feed, tugas, chat, dompet, profil. |
 | `apps/landing`          | Situs statis (landing, legal, waitlist), tanpa Supabase.                     |
-| `apps/admin`            | Portal admin — **mock/noindex**, belum tersambung Supabase.                  |
+| `apps/admin`            | Portal admin — auth + MFA (aal2). Dipisah dari landing, `noindex`.           |
 | `packages/db`           | Skema, query, command, dan tipe Supabase (`@siapsuruh/db`).                  |
 | `packages/ui`           | Komponen + style bersama (`@siapsuruh/ui`).                                  |
 | `packages/ai`           | Pipeline AI (analisis deskripsi).                                            |
