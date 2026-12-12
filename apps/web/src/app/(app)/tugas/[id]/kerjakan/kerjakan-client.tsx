@@ -3,7 +3,7 @@
 import { Badge, Button, Card, Icon, type Step, Stepper } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import { SosActions } from "@/components/safety-actions";
@@ -24,14 +24,11 @@ export function KerjakanClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
-  const { toggleChecklist, uploadProof, submitProof } = useDemo();
+  const { toggleChecklist, uploadProof, submitProofLink, submitProof } = useDemo();
   const { job, loading } = useEnsureJob(id);
-  const [mode, setMode] = useState<"offline" | "online">(job?.mode ?? "offline");
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (job?.mode) setMode(job.mode);
-  }, [job?.mode]);
+  const [linkInput, setLinkInput] = useState("");
+  const [linkBusy, setLinkBusy] = useState(false);
 
   const doneCount = job?.checklist.filter((item) => item.done).length ?? 0;
   const allDone = Boolean(job && job.checklist.length > 0 && doneCount === job.checklist.length);
@@ -61,14 +58,14 @@ export function KerjakanClient() {
     );
   }
 
-  if (job.role !== "solver") {
+  if (job.role !== "solver" && job.role !== "requester") {
     return (
       <Card className="empty">
         <div className="empty-icon">
           <Icon name="lock" />
         </div>
         <h3>Bukan tugasmu</h3>
-        <p>Hanya solver yang mengambil tugas ini yang bisa membuka halaman kerja.</p>
+        <p>Hanya Solver pengerja dan Requester pemilik tugas yang bisa membuka halaman ini.</p>
         <Button asChild className="mt-12">
           <Link href={`/tugas/${id}/chat`}>Kembali ke chat</Link>
         </Button>
@@ -76,9 +73,11 @@ export function KerjakanClient() {
     );
   }
 
+  const isRequester = job.role === "requester";
   const status = job.status;
   const workable = status === "funded" || status === "in_progress";
-  const readOnly = !workable;
+  const readOnly = isRequester || !workable;
+  const jobMode = job.mode;
 
   async function handleUpload(event: React.ChangeEvent<HTMLInputElement>, stopId?: string) {
     const file = event.target.files?.[0];
@@ -92,7 +91,24 @@ export function KerjakanClient() {
     }
   }
 
+  async function handleLink() {
+    if (linkBusy) return;
+    const url = linkInput.trim();
+    if (!url) return;
+    setLinkBusy(true);
+    try {
+      await submitProofLink(id, url);
+      toast.success("Link bukti tersimpan.");
+      setLinkInput("");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setLinkBusy(false);
+    }
+  }
+
   async function submit() {
+    if (isRequester) return;
     if (!canSubmit || busy) {
       if (!allDone) toast.error("Centang semua checklist dulu.");
       else if (!photos.length) toast.error("Unggah minimal satu bukti pekerjaan.");
@@ -263,15 +279,46 @@ export function KerjakanClient() {
         className="camera-box"
         style={{ width: "100%", cursor: readOnly ? "default" : "pointer" }}
       >
-        <input type="file" hidden disabled={readOnly} onChange={handleUpload} />
+        <input type="file" accept="image/*" hidden disabled={readOnly} onChange={handleUpload} />
         <span className="cam-ico">
           <Icon name="upload-file" />
         </span>
         <span className="strong" style={{ color: "var(--text)", fontSize: 14.5 }}>
-          Pilih atau seret file ke sini
+          Pilih file gambar hasil kerja
         </span>
-        <span className="tiny">Maks 25 MB • PDF, gambar, dokumen, zip, video</span>
+        <span className="tiny">
+          JPG/PNG/WebP, otomatis dikompres. File lain/besar → kirim link.
+        </span>
       </label>
+      {!readOnly ? (
+        <div className="mt-12">
+          <label className="label" htmlFor="proofLink">
+            Atau kirim link (Drive/GitHub/Dropbox)
+          </label>
+          <div className="row gap-8">
+            <input
+              id="proofLink"
+              className="input grow"
+              inputMode="url"
+              placeholder="https://drive.google.com/..."
+              value={linkInput}
+              onChange={(event) => setLinkInput(event.target.value)}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleLink}
+              disabled={linkBusy || !linkInput.trim()}
+            >
+              <Icon name="link" /> {linkBusy ? "Menyimpan…" : "Kirim"}
+            </Button>
+          </div>
+          <p className="tiny mt-4">
+            Untuk file lebih dari 25 MB atau tipe non-gambar, unggah ke Drive/GitHub lalu tempel
+            link.
+          </p>
+        </div>
+      ) : null}
       {photos.map((photo) => (
         <div className="upload-file mt-12" key={photo}>
           <span className="file-ico">
@@ -331,28 +378,7 @@ export function KerjakanClient() {
         </div>
       ) : null}
 
-      <div className="segmented mb-16" role="tablist" aria-label="Varian tugas">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "offline"}
-          className={mode === "offline" ? "is-active" : ""}
-          onClick={() => setMode("offline")}
-        >
-          <Icon name="map-pin" /> Tugas Offline
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "online"}
-          className={mode === "online" ? "is-active" : ""}
-          onClick={() => setMode("online")}
-        >
-          <Icon name="bolt" /> Varian Online
-        </button>
-      </div>
-
-      {mode === "offline" ? offlinePanel : onlinePanel}
+      {jobMode === "offline" ? offlinePanel : onlinePanel}
 
       <div className="notice notice--neutral mt-16">
         <Icon name="info" />
@@ -379,6 +405,12 @@ export function KerjakanClient() {
             <Button asChild size="lg" className="grow">
               <Link href={`/tugas/${id}/selesai`}>
                 <Icon name="check-circle" /> Ringkasan
+              </Link>
+            </Button>
+          ) : isRequester ? (
+            <Button asChild size="lg" className="grow">
+              <Link href={`/tugas/${id}/chat`}>
+                <Icon name="message" /> Buka Chat
               </Link>
             </Button>
           ) : (

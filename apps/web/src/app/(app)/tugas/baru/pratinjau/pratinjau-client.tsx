@@ -40,6 +40,8 @@ export function PratinjauClient() {
   const [publishing, setPublishing] = useState(false);
   const preview = state.draft.preview;
   const loading = state.draft.loading;
+  // Mode dipilih user di langkah posting; fallback ke hasil AI.
+  const mode = state.draft.mode ?? preview?.mode ?? "offline";
 
   useEffect(() => {
     if (!preview && !loading && state.draft.text.trim().length >= 12 && !started.current) {
@@ -108,12 +110,12 @@ export function PratinjauClient() {
       toast.error("Harga minimal Rp5.000, maksimal Rp10.000.000, kelipatan Rp1.000.");
       return;
     }
-    if (preview.mode === "offline" && !location) {
+    if (mode === "offline" && !location) {
       toast.error("Atur lokasi tugas dulu untuk tugas offline.");
       setPickerTarget("pickup");
       return;
     }
-    if (preview.mode === "offline" && routeMode) {
+    if (mode === "offline" && routeMode) {
       if (!destination) {
         toast.error("Atur titik tujuan untuk tugas rute dua lokasi.");
         setPickerTarget("destination");
@@ -129,7 +131,7 @@ export function PratinjauClient() {
       }
     }
     if (paymentMethod === "cod") {
-      if (preview.mode !== "offline") {
+      if (mode !== "offline") {
         toast.error("COD hanya untuk tugas offline.");
         return;
       }
@@ -141,13 +143,14 @@ export function PratinjauClient() {
     setPublishing(true);
     const selected: AiPreview = {
       ...preview,
+      mode,
       title: title.trim(),
       checklist: clean,
       priceMin: price,
       priceMax: price,
     };
     const stops: JobStop[] | undefined =
-      routeMode && location && destination
+      mode === "offline" && routeMode && location && destination
         ? [
             {
               kind: "pickup",
@@ -171,7 +174,9 @@ export function PratinjauClient() {
       const job = await publishJob(
         selected,
         state.draft.text,
-        location ? { label: location.label, lat: location.lat, lng: location.lng } : undefined,
+        mode === "offline" && location
+          ? { label: location.label, lat: location.lat, lng: location.lng }
+          : undefined,
         paymentMethod,
         stops,
       );
@@ -290,10 +295,10 @@ export function PratinjauClient() {
   }
 
   const points = rewardPoints(preview.estimatedMinutes);
-  const paymentMethod = state.draft.paymentMethod ?? "escrow";
+  const paymentMethod = mode === "online" ? "escrow" : (state.draft.paymentMethod ?? "escrow");
   const validPrice = price >= MIN_PRICE && price <= MAX_PRICE && price % 1_000 === 0;
   const codValid =
-    paymentMethod !== "cod" || (preview.mode === "offline" && price >= 10_000 && price <= 500_000);
+    paymentMethod !== "cod" || (mode === "offline" && price >= 10_000 && price <= 500_000);
   const routeStops =
     routeMode && location && destination
       ? [
@@ -312,7 +317,7 @@ export function PratinjauClient() {
     checklist.filter((item) => item.label.trim().length >= 3).length >= 2 &&
     validPrice &&
     codValid &&
-    (preview.mode === "online" || (Boolean(location) && routeReady));
+    (mode === "online" || (Boolean(location) && routeReady));
 
   return (
     <>
@@ -388,7 +393,7 @@ export function PratinjauClient() {
                 {paymentMethod === "cod" ? "COD 10%" : "Escrow"}
               </Badge>
               <Badge variant="warning" icon="map-pin">
-                {preview.mode === "offline" ? "Offline" : "Online"}
+                {mode === "offline" ? "Offline" : "Online"}
               </Badge>
               <Badge variant="outline" icon="clock">
                 ± {preview.estimatedMinutes} menit
@@ -545,7 +550,7 @@ export function PratinjauClient() {
                 {routeMode ? "2 titik" : "1 titik"}
               </Badge>
             </div>
-            {preview.mode === "online" ? (
+            {mode === "online" ? (
               <div className="notice notice--neutral mt-8">
                 <Icon name="bolt" />
                 <span>Tugas online tidak memerlukan lokasi fisik.</span>

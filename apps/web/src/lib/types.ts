@@ -124,6 +124,7 @@ export type DraftPreview = {
   text: string;
   preview: AiPreview | null;
   loading: boolean;
+  mode?: JobMode;
   category?: JobCategory;
   paymentMethod?: "escrow" | "cod";
   photos?: string[];

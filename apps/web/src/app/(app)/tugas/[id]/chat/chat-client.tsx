@@ -110,7 +110,9 @@ export function ChatClient() {
           ? "Lihat Sengketa"
           : canCheckIn
             ? "Check-in di Lokasi"
-            : "Buka Pekerjaan";
+            : isRequester
+              ? "Lihat Progres"
+              : "Buka Pekerjaan";
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
