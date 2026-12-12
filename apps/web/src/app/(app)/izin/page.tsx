@@ -3,12 +3,48 @@
 import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useUserLocation } from "@/lib/use-user-location";
 
 export default function IzinPage() {
   const [tab, setTab] = useState<"minta" | "blokir">("minta");
+  const [busy, setBusy] = useState(false);
   const router = useRouter();
+  const { requestGps } = useUserLocation();
+
+  // Selaraskan tab dengan status izin browser yang sebenarnya.
+  useEffect(() => {
+    if (!navigator.permissions?.query) return;
+    let active = true;
+    navigator.permissions
+      .query({ name: "geolocation" })
+      .then((status) => {
+        if (!active) return;
+        if (status.state === "denied") setTab("blokir");
+        status.onchange = () => {
+          if (status.state === "denied") setTab("blokir");
+        };
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function allow() {
+    if (busy) return;
+    setBusy(true);
+    const gps = await requestGps();
+    setBusy(false);
+    if (gps.ok) {
+      toast.success("Izin lokasi diberikan. Memuat tugas terdekat…");
+      router.push("/beranda");
+      return;
+    }
+    setTab("blokir");
+    toast.error(gps.error);
+  }
 
   return (
     <>
@@ -90,15 +126,8 @@ export default function IzinPage() {
           </div>
 
           <div className="stack mt-20">
-            <Button
-              size="lg"
-              block
-              onClick={() => {
-                toast.success("Izin lokasi diberikan. Memuat tugas terdekat…");
-                router.push("/beranda");
-              }}
-            >
-              <Icon name="my-location" /> Izinkan Lokasi
+            <Button size="lg" block onClick={allow} disabled={busy}>
+              <Icon name="my-location" /> {busy ? "Meminta izin…" : "Izinkan Lokasi"}
             </Button>
             <Button asChild variant="ghost" block>
               <Link href="/beranda">Nanti saja</Link>

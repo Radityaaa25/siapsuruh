@@ -2,10 +2,15 @@
 
 import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import type { Notification } from "@/lib/types";
+
+type InstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+};
 
 const TONE_STYLE: Record<Notification["tone"], { bg: string; color: string }> = {
   primary: { bg: "var(--primary-soft)", color: "var(--primary-ink)" },
@@ -21,6 +26,38 @@ export function NotifikasiClient() {
   const { state, markRead, markAllRead, unread } = useDemo();
   const [filter, setFilter] = useState("semua");
   const [marking, setMarking] = useState(false);
+  const [installEvent, setInstallEvent] = useState<InstallPromptEvent | null>(null);
+  const [installed, setInstalled] = useState(false);
+
+  useEffect(() => {
+    const standalone =
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      (window.navigator as { standalone?: boolean }).standalone === true;
+    setInstalled(Boolean(standalone));
+
+    const onPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallEvent(event as InstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+  }, []);
+
+  async function handleInstall() {
+    if (!installEvent) {
+      toast.info(
+        "Browser ini belum menawarkan pemasangan otomatis. Di iOS: Bagikan → Tambah ke Home Screen.",
+      );
+      return;
+    }
+    await installEvent.prompt();
+    const { outcome } = await installEvent.userChoice;
+    setInstallEvent(null);
+    if (outcome === "accepted") {
+      setInstalled(true);
+      toast.success("Siapsuruh dipasang ke layar utama.");
+    }
+  }
 
   const handleRead = (id: string) => {
     void markRead(id).catch((error) => toast.error(errorMessage(error)));
@@ -108,29 +145,31 @@ export function NotifikasiClient() {
         </Button>
       </div>
 
-      <Card
-        className="card--pad mb-16"
-        style={{ background: "var(--primary-soft)", borderColor: "transparent" }}
-      >
-        <div className="row gap-10">
-          <span style={{ color: "var(--primary-ink)" }}>
-            <Icon name="install-mobile" />
-          </span>
-          <div className="grow">
-            <div className="strong" style={{ fontSize: 14 }}>
-              Untuk notifikasi push, pasang Siapsuruh ke Home Screen
+      {installed ? null : (
+        <Card
+          className="card--pad mb-16"
+          style={{ background: "var(--primary-soft)", borderColor: "transparent" }}
+        >
+          <div className="row gap-10">
+            <span style={{ color: "var(--primary-ink)" }}>
+              <Icon name="install-mobile" />
+            </span>
+            <div className="grow">
+              <div className="strong" style={{ fontSize: 14 }}>
+                Untuk notifikasi push, pasang Siapsuruh ke Home Screen
+              </div>
+              <div className="tiny">
+                {installEvent
+                  ? "Ketuk Pasang untuk menambahkan ke layar utama."
+                  : "Di iOS, push hanya aktif setelah aplikasi dipasang (Bagikan → Tambah ke Home Screen)."}
+              </div>
             </div>
-            <div className="tiny">Di iOS, push hanya aktif setelah aplikasi dipasang.</div>
+            <Button variant="outline" size="sm" onClick={handleInstall}>
+              Pasang
+            </Button>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => toast.info("Prompt pemasangan PWA dibuka (demo).")}
-          >
-            Pasang
-          </Button>
-        </div>
-      </Card>
+        </Card>
+      )}
 
       <div className="chip-row mb-16">
         {[

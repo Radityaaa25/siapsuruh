@@ -8,6 +8,11 @@ export const RADIUS_METERS: Record<string, number> = {
   "5 km": 5000,
 };
 
+// Cerminan default server (app_settings.checkin_radius_m / checkin_max_accuracy_m).
+// Server tetap memvalidasi; ini hanya untuk umpan balik di klien.
+export const CHECKIN_RADIUS_M = 150;
+export const CHECKIN_MAX_ACCURACY_M = 100;
+
 export const DAGO_CENTER: Coord = { lat: -6.8855, lng: 107.613 };
 
 export const INDONESIA_CENTER: Coord = { lat: -2.5489, lng: 118.0149 };
