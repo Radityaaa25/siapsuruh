@@ -107,6 +107,7 @@ export function paymentOutcome(status: MidtransStatus): "paid" | "pending" | "ex
   const transaction = status.transaction_status ?? "";
   if (transaction === "capture" || transaction === "settlement") {
     if (status.fraud_status === "challenge") return "pending";
+    if (status.fraud_status === "deny") return "failed";
     return "paid";
   }
   if (transaction === "pending") return "pending";

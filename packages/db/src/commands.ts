@@ -66,12 +66,18 @@ export function cancelJob(client: SupabaseClient, jobId: string, reason: string)
   return rpc(client, "cancel_job", { p_job_id: jobId, p_reason: reason });
 }
 
-export function redeemPoints(client: SupabaseClient, points: number) {
-  return rpc(client, "redeem_points", { p_points: points });
+export function redeemPoints(client: SupabaseClient, points: number, idemKey?: string) {
+  return rpc(client, "redeem_points", {
+    p_points: points,
+    p_idem_key: idemKey ?? crypto.randomUUID(),
+  });
 }
 
-export function requestWithdrawal(client: SupabaseClient, amount: number) {
-  return rpc(client, "request_withdrawal", { p_amount_idr: amount });
+export function requestWithdrawal(client: SupabaseClient, amount: number, idemKey?: string) {
+  return rpc(client, "request_withdrawal", {
+    p_amount_idr: amount,
+    p_idem_key: idemKey ?? crypto.randomUUID(),
+  });
 }
 
 export async function addJobProof(
