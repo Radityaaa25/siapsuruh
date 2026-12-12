@@ -1,0 +1,396 @@
+"use client";
+
+import { isSupabaseConfigured } from "@siapsuruh/db";
+import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { getAdminBrowserSupabase } from "@/lib/supabase/browser";
+
+type LoginStep = "credentials" | "enroll" | "verify";
+type AdminBrowserClient = ReturnType<typeof getAdminBrowserSupabase>;
+
+const INITIAL_ERRORS: Record<string, string> = {
+  access: "Akses admin tidak dapat diverifikasi. Coba lagi.",
+  callback: "Login eksternal gagal. Coba masuk kembali.",
+  config: "Konfigurasi Supabase admin belum lengkap.",
+  mfa: "Status MFA tidak dapat diperiksa. Coba masuk kembali.",
+  session: "Sesi tidak dapat diverifikasi. Silakan masuk kembali.",
+  signout: "Tidak dapat mengakhiri sesi dengan aman. Coba lagi.",
+};
+
+function errorText(error: unknown) {
+  return error instanceof Error
+    ? error.message
+    : "Terjadi kesalahan yang tidak diketahui. Silakan coba lagi.";
+}
+
+function initialErrorText(error: string | null) {
+  return error ? (INITIAL_ERRORS[error] ?? "Login tidak berhasil. Silakan coba lagi.") : null;
+}
+
+export function AdminLoginForm({
+  initialError,
+  mfaRequired,
+  signedOut,
+}: {
+  initialError: string | null;
+  mfaRequired: boolean;
+  signedOut: boolean;
+}) {
+  const router = useRouter();
+  const clientRef = useRef<AdminBrowserClient | null>(null);
+  const resumeStartedRef = useRef(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [step, setStep] = useState<LoginStep>("credentials");
+  const [factorId, setFactorId] = useState("");
+  const [qrCode, setQrCode] = useState("");
+  const [secret, setSecret] = useState("");
+  const [aalLevel, setAalLevel] = useState<string>("aal1");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(() => initialErrorText(initialError));
+  const configured = isSupabaseConfigured();
+
+  const getClient = useCallback(() => {
+    if (!isSupabaseConfigured()) {
+      throw new Error(INITIAL_ERRORS.config);
+    }
+
+    clientRef.current ??= getAdminBrowserSupabase();
+    return clientRef.current;
+  }, []);
+
+  const prepareAdminSession = useCallback(
+    async (client: AdminBrowserClient, userId: string) => {
+      const { data: role, error: roleError } = await client
+        .from("admin_roles")
+        .select("role")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (roleError) throw new Error(INITIAL_ERRORS.access);
+      if (!role) {
+        const { error: signOutError } = await client.auth.signOut();
+        if (signOutError) throw signOutError;
+        throw new Error("Akun ini tidak memiliki akses admin. Hubungi administrator.");
+      }
+
+      const { data: assurance, error: assuranceError } =
+        await client.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assuranceError) throw assuranceError;
+
+      setAalLevel(assurance.currentLevel ?? "aal1");
+      if (assurance.currentLevel === "aal2") {
+        router.replace("/");
+        router.refresh();
+        return;
+      }
+
+      const { data: factors, error: factorsError } = await client.auth.mfa.listFactors();
+      if (factorsError) throw factorsError;
+
+      const verifiedFactor = factors.totp[0];
+      if (verifiedFactor) {
+        setFactorId(verifiedFactor.id);
+        setStep("verify");
+        setCode("");
+        return;
+      }
+
+      for (const factor of factors.all) {
+        if (factor.factor_type === "totp" && factor.status === "unverified") {
+          const { error: unenrollError } = await client.auth.mfa.unenroll({
+            factorId: factor.id,
+          });
+          if (unenrollError) throw unenrollError;
+        }
+      }
+
+      const { data: enrollment, error: enrollmentError } = await client.auth.mfa.enroll({
+        factorType: "totp",
+        friendlyName: "Siapsuruh Admin",
+        issuer: "Siapsuruh Admin",
+      });
+
+      if (enrollmentError) throw enrollmentError;
+
+      setFactorId(enrollment.id);
+      setQrCode(enrollment.totp.qr_code);
+      setSecret(enrollment.totp.secret);
+      setCode("");
+      setStep("enroll");
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    if (!mfaRequired || resumeStartedRef.current) return;
+    resumeStartedRef.current = true;
+
+    let active = true;
+    async function resumeMfa() {
+      setBusy(true);
+      setError(null);
+      try {
+        const client = getClient();
+        const {
+          data: { user },
+          error: userError,
+        } = await client.auth.getUser();
+
+        if (userError?.name === "AuthSessionMissingError") {
+          setError("Sesi login tidak ditemukan. Silakan masuk kembali.");
+          return;
+        }
+        if (userError) throw userError;
+        if (!user) {
+          setError("Sesi login tidak ditemukan. Silakan masuk kembali.");
+          return;
+        }
+
+        await prepareAdminSession(client, user.id);
+      } catch (caught) {
+        if (active) setError(errorText(caught));
+      } finally {
+        if (active) setBusy(false);
+      }
+    }
+
+    void resumeMfa();
+    return () => {
+      active = false;
+    };
+  }, [getClient, mfaRequired, prepareAdminSession]);
+
+  async function handlePasswordSignIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+
+    try {
+      const client = getClient();
+      const { data, error: signInError } = await client.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+
+      if (signInError) throw signInError;
+      await prepareAdminSession(client, data.user.id);
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGoogleSignIn() {
+    setBusy(true);
+    setError(null);
+
+    try {
+      const client = getClient();
+      const { error: signInError } = await client.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: `${window.location.origin}/auth/callback` },
+      });
+
+      if (signInError) throw signInError;
+    } catch (caught) {
+      setError(errorText(caught));
+      setBusy(false);
+    }
+  }
+
+  async function handleMfaVerify(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const normalizedCode = code.replace(/\s/g, "");
+    if (!/^\d{6}$/.test(normalizedCode)) {
+      setError("Masukkan kode autentikator 6 digit.");
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    try {
+      const client = getClient();
+      const { error: verifyError } = await client.auth.mfa.challengeAndVerify({
+        factorId,
+        code: normalizedCode,
+      });
+      if (verifyError) throw verifyError;
+
+      const { data: assurance, error: assuranceError } =
+        await client.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assuranceError) throw assuranceError;
+      setAalLevel(assurance.currentLevel ?? "aal1");
+      if (assurance.currentLevel !== "aal2") {
+        throw new Error("Verifikasi MFA belum mencapai level aal2.");
+      }
+
+      router.replace("/");
+      router.refresh();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="col" style={{ maxWidth: 480, margin: "48px auto", padding: "0 16px" }}>
+      <div className="row gap-10 mb-16">
+        <span className="brand-mark">
+          <Icon name="shield" />
+        </span>
+        <div>
+          <div className="strong">Siapsuruh Admin</div>
+          <div className="tiny">Masuk khusus moderator dan administrator</div>
+        </div>
+      </div>
+
+      <Card className="card--pad-lg">
+        <div className="row--between mb-16">
+          <div>
+            <h1 className="strong">
+              {step === "credentials"
+                ? "Masuk ke panel"
+                : step === "enroll"
+                  ? "Aktifkan MFA"
+                  : "Verifikasi MFA"}
+            </h1>
+            <p className="tiny mt-4">
+              {step === "credentials"
+                ? "Gunakan akun yang sudah diberi peran admin."
+                : "Akses panel memerlukan autentikator TOTP dan sesi aal2."}
+            </p>
+          </div>
+          {step !== "credentials" ? (
+            <Badge variant={aalLevel === "aal2" ? "success" : "warning"} icon="lock">
+              {aalLevel}
+            </Badge>
+          ) : null}
+        </div>
+
+        {!configured ? (
+          <div className="card card--subtle card--pad small" role="alert">
+            Konfigurasi Supabase admin belum lengkap. Isi URL dan publishable key pada
+            <code> apps/admin/.env.local </code>
+            lalu jalankan ulang aplikasi.
+          </div>
+        ) : null}
+
+        {signedOut ? (
+          <div className="card card--subtle card--pad small mb-12" role="status">
+            Kamu sudah keluar dari panel admin.
+          </div>
+        ) : null}
+
+        {error ? (
+          <div className="card card--subtle card--pad small mb-12" role="alert">
+            {error}
+          </div>
+        ) : null}
+
+        {step === "credentials" ? (
+          <div className="col gap-12">
+            <form className="col gap-12" onSubmit={handlePasswordSignIn}>
+              <label className="field">
+                <span className="label">Email</span>
+                <input
+                  className="input"
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  disabled={busy || !configured}
+                />
+              </label>
+              <label className="field">
+                <span className="label">Kata sandi</span>
+                <input
+                  className="input"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  disabled={busy || !configured}
+                />
+              </label>
+              <Button type="submit" block disabled={busy || !configured}>
+                {busy ? "Memeriksa..." : "Masuk"}
+              </Button>
+            </form>
+
+            <div className="row gap-8">
+              <span className="divider grow" />
+              <span className="tiny">atau</span>
+              <span className="divider grow" />
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              block
+              disabled={busy || !configured}
+              onClick={handleGoogleSignIn}
+            >
+              Masuk dengan Google
+            </Button>
+          </div>
+        ) : (
+          <form className="col gap-12" onSubmit={handleMfaVerify}>
+            {step === "enroll" ? (
+              <div className="col gap-10">
+                <p className="small">
+                  Pindai QR dengan aplikasi autentikator. Jika tidak bisa, masukkan secret berikut
+                  secara manual.
+                </p>
+                {qrCode ? (
+                  <Image
+                    src={`data:image/svg+xml;utf-8,${encodeURIComponent(qrCode)}`}
+                    alt="QR code untuk menyiapkan autentikator TOTP"
+                    width={192}
+                    height={192}
+                    unoptimized
+                    style={{ alignSelf: "center", background: "#fff", padding: 8 }}
+                  />
+                ) : null}
+                <div className="field">
+                  <span className="label">Secret TOTP</span>
+                  <code className="card card--subtle card--pad mono small">{secret}</code>
+                </div>
+              </div>
+            ) : (
+              <p className="small">
+                Masukkan kode terbaru dari aplikasi autentikator yang terdaftar.
+              </p>
+            )}
+
+            <label className="field">
+              <span className="label">Kode 6 digit</span>
+              <input
+                className="input mono"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9 ]{6,7}"
+                maxLength={7}
+                required
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                disabled={busy}
+              />
+            </label>
+            <Button type="submit" block disabled={busy}>
+              {busy ? "Memverifikasi..." : "Verifikasi dan lanjut"}
+            </Button>
+          </form>
+        )}
+      </Card>
+    </main>
+  );
+}
