@@ -1,7 +1,12 @@
 import { createAdminSupabase } from "@siapsuruh/db";
 import { NextResponse } from "next/server";
 import { guard, UUID_RE } from "@/lib/http-guard";
-import { createSnapTransaction, midtransConfigured } from "@/lib/midtrans";
+import {
+  createSnapTransaction,
+  midtransConfigured,
+  midtransMode,
+  midtransSnapJsUrl,
+} from "@/lib/midtrans";
 import { getServerSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -45,7 +50,7 @@ export async function POST(request: Request) {
     .eq("id", body.jobId)
     .maybeSingle();
   if (jobResult.error) {
-    return NextResponse.json({ error: jobResult.error.message }, { status: 400 });
+    return NextResponse.json({ error: "Gagal memeriksa tugas." }, { status: 400 });
   }
   const job = jobResult.data;
   if (!job || job.requester_id !== user.id) {
@@ -75,6 +80,8 @@ export async function POST(request: Request) {
       token: existing.data.snap_token,
       redirectUrl: existing.data.snap_url,
       expiresAt: existing.data.expires_at,
+      snapJsUrl: midtransSnapJsUrl(),
+      mode: midtransMode(),
     });
   }
 
@@ -110,7 +117,7 @@ export async function POST(request: Request) {
     expires_at: expiresAt,
   });
   if (inserted.error) {
-    return NextResponse.json({ error: inserted.error.message }, { status: 400 });
+    return NextResponse.json({ error: "Gagal menyimpan pembayaran." }, { status: 400 });
   }
 
   return NextResponse.json({
@@ -118,5 +125,7 @@ export async function POST(request: Request) {
     token: charge.token,
     redirectUrl: charge.redirectUrl,
     expiresAt,
+    snapJsUrl: midtransSnapJsUrl(),
+    mode: midtransMode(),
   });
 }

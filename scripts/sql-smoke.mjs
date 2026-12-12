@@ -516,6 +516,22 @@ async function main() {
   assert("admin aal2 sees all accounts", await countAs(admin, "aal2", "user_accounts"), 5);
   assert("profiles readable by all signed in", await countAs(outsider, "aal1", "user_profiles"), 5);
 
+  await setActor(outsider, "aal1");
+  await q("reset role");
+  await q("set role authenticated");
+  let piiDenied = false;
+  try {
+    await q("select identity_ref from public.user_profiles limit 1");
+  } catch (error) {
+    piiDenied = error.message.includes("permission denied");
+  }
+  const safeProfile = await one(
+    "select count(identity_status)::int as n from public.user_profiles",
+  );
+  await q("reset role");
+  assert("profile PII hidden from authenticated", piiDenied, true);
+  assert("profile safe columns readable", safeProfile.n >= 1, true);
+
   await setActor("", "aal1");
   await q("reset role");
   await q("set role anon");

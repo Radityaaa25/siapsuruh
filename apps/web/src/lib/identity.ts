@@ -55,9 +55,6 @@ export async function createIdentitySession(input: {
 }
 
 export function verifyIdentitySignature(rawBody: string, signature: string | null): boolean {
-  if (identityMode() === "mock" && !process.env.IDENTITY_WEBHOOK_SECRET) {
-    return true;
-  }
   const secret = process.env.IDENTITY_WEBHOOK_SECRET;
   if (!secret || !signature) return false;
   const expected = createHmac("sha256", secret).update(rawBody).digest("hex");

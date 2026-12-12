@@ -1,5 +1,6 @@
 import { createAdminSupabase } from "@siapsuruh/db";
 import { NextResponse } from "next/server";
+import { isProductionMode } from "@/lib/app-mode";
 import { guard } from "@/lib/http-guard";
 import { createIdentitySession, identityMode, identityProvider } from "@/lib/identity";
 import { getServerSupabase } from "@/lib/supabase/server";
@@ -9,6 +10,10 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   const limited = guard(request, "identity-start", 10, 600_000);
   if (limited) return limited;
+
+  if (isProductionMode() && identityMode() === "mock") {
+    return NextResponse.json({ error: "Verifikasi identitas belum tersedia." }, { status: 503 });
+  }
 
   const supabase = await getServerSupabase();
   const {
@@ -32,10 +37,7 @@ export async function POST(request: Request) {
     .select("id")
     .single<{ id: string }>();
   if (inserted.error || !inserted.data) {
-    return NextResponse.json(
-      { error: inserted.error?.message ?? "Gagal membuat sesi." },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: "Gagal membuat sesi verifikasi." }, { status: 400 });
   }
   const sessionId = inserted.data.id;
 

@@ -1,5 +1,6 @@
 import { createAdminSupabase } from "@siapsuruh/db";
 import { NextResponse } from "next/server";
+import { isDemoMode } from "@/lib/app-mode";
 import { guard, UUID_RE } from "@/lib/http-guard";
 import { identityMode } from "@/lib/identity";
 import { getServerSupabase } from "@/lib/supabase/server";
@@ -7,7 +8,7 @@ import { getServerSupabase } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  if (identityMode() !== "mock") {
+  if (!isDemoMode() || identityMode() !== "mock") {
     return NextResponse.json({ error: "Tidak tersedia." }, { status: 404 });
   }
   const limited = guard(request, "identity-mock", 20, 600_000);

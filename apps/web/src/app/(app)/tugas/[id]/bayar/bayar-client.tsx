@@ -20,12 +20,12 @@ declare global {
   }
 }
 
-function loadSnap(clientKey: string) {
+function loadSnap(snapJsUrl: string, clientKey: string) {
   if (typeof window === "undefined") return Promise.resolve();
   if (window.snap) return Promise.resolve();
   return new Promise<void>((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "https://app.sandbox.midtrans.com/snap/snap.js";
+    script.src = snapJsUrl;
     script.setAttribute("data-client-key", clientKey);
     script.async = true;
     script.onload = () => resolve();
@@ -45,6 +45,7 @@ export function BayarClient() {
   const [pending, setPending] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [mode, setMode] = useState<string | null>(null);
   const job = jobId ? getJob(jobId) : undefined;
   const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY ?? "";
 
@@ -66,13 +67,17 @@ export function BayarClient() {
         const data = (await response.json()) as {
           token?: string;
           orderId?: string;
+          snapJsUrl?: string;
+          mode?: string;
           error?: string;
         };
         if (!response.ok || !data.token) {
           throw new Error(data.error ?? "Gagal membuat pembayaran.");
         }
         setOrderId(data.orderId ?? null);
-        await loadSnap(clientKey);
+        setMode(data.mode ?? "sandbox");
+        if (!data.snapJsUrl) throw new Error("Konfigurasi pembayaran tidak lengkap.");
+        await loadSnap(data.snapJsUrl, clientKey);
         if (!window.snap) throw new Error("Midtrans Snap tidak tersedia.");
         window.snap.pay(data.token, {
           onSuccess: () => {
@@ -124,6 +129,16 @@ export function BayarClient() {
           </div>
         </div>
       </div>
+
+      {mode && mode !== "production" ? (
+        <div className="notice notice--warning mb-16" role="status">
+          <Icon name="info" />
+          <span>
+            Mode uji coba (sandbox). Pembayaran disimulasikan dan{" "}
+            <strong>tidak ada uang sungguhan</strong> yang diproses.
+          </span>
+        </div>
+      ) : null}
 
       <Card className="card--pad" style={{ maxWidth: 480, margin: "0 auto" }}>
         <div className="row gap-12">

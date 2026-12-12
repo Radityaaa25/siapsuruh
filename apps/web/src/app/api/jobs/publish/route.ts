@@ -3,7 +3,7 @@ import { prefilterSafety } from "@siapsuruh/ai";
 import { createAdminSupabase } from "@siapsuruh/db";
 import { PublishJob } from "@siapsuruh/validators";
 import { NextResponse } from "next/server";
-import { guard, oversize } from "@/lib/http-guard";
+import { guard, readJson } from "@/lib/http-guard";
 import { rewardPoints } from "@/lib/job-meta";
 import { getServerSupabase } from "@/lib/supabase/server";
 
@@ -18,25 +18,27 @@ const MAX_BODY = 12 * 1024 * 1024;
 export async function POST(request: Request) {
   const limited = guard(request, "publish", 10, 600_000);
   if (limited) return limited;
-  if (oversize(request, MAX_BODY)) {
-    return NextResponse.json({ error: "Ukuran unggahan tugas melebihi batas." }, { status: 413 });
-  }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Body harus berupa JSON." }, { status: 400 });
-  }
-
-  const input = body as {
+  const parsedBody = await readJson<{
     preview?: Record<string, unknown>;
     description?: string;
     location?: string | { label?: string; lat?: number; lng?: number };
     paymentMethod?: "escrow" | "cod";
     stops?: unknown;
     photos?: string[];
-  };
+  }>(request, MAX_BODY);
+  if ("error" in parsedBody) {
+    return NextResponse.json(
+      {
+        error:
+          parsedBody.error === "too_large"
+            ? "Ukuran unggahan tugas melebihi batas."
+            : "Body harus berupa JSON.",
+      },
+      { status: parsedBody.error === "too_large" ? 413 : 400 },
+    );
+  }
+  const input = parsedBody.data;
   if (!input.preview || !input.description) {
     return NextResponse.json({ error: "Data pratinjau tidak lengkap." }, { status: 422 });
   }
@@ -127,7 +129,7 @@ export async function POST(request: Request) {
     p_audit: { ...auditBase, decision: "ok" },
   });
   if (create.error) {
-    return NextResponse.json({ error: create.error.message }, { status: 400 });
+    return NextResponse.json({ error: "Gagal membuat tugas." }, { status: 400 });
   }
   const jobId = create.data as string;
 
@@ -145,7 +147,7 @@ export async function POST(request: Request) {
       })),
     });
     if (stops.error) {
-      return NextResponse.json({ error: stops.error.message }, { status: 400 });
+      return NextResponse.json({ error: "Gagal menyimpan lokasi rute." }, { status: 400 });
     }
   }
 
@@ -171,7 +173,7 @@ export async function POST(request: Request) {
     p_audit: { ...auditBase, decision: isSafe ? "ok" : "review", injection_suspected: injection },
   });
   if (publish.error) {
-    return NextResponse.json({ error: publish.error.message }, { status: 400 });
+    return NextResponse.json({ error: "Gagal menerbitkan tugas." }, { status: 400 });
   }
 
   const photoPaths: string[] = [];
