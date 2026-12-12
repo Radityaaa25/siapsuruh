@@ -77,7 +77,7 @@ async function createUser(email, name) {
   );
   return r.id;
 }
-async function createJob(requester, title, price, payment = "escrow") {
+async function createJob(requester, title, price, payment = "escrow", needsManualReview = false) {
   const created = await one("select public.internal_create_job($1, $2::jsonb, $3::jsonb) as id", [
     requester,
     JSON.stringify({
@@ -109,12 +109,26 @@ async function createJob(requester, title, price, payment = "escrow") {
         reward_points: "10",
         checklist: [{ label: "Kerjakan", done: false }],
       }),
-      JSON.stringify({ is_safe: true, needs_manual_review: false, injection_suspected: false }),
+      JSON.stringify({
+        is_safe: true,
+        needs_manual_review: needsManualReview,
+        injection_suspected: false,
+      }),
       JSON.stringify({ input_hash: "h2", model: "fallback", decision: "ok" }),
     ],
   );
-  assert(`publish ${title}`, status.s, "open");
+  assert(`publish ${title}`, status.s, needsManualReview ? "needs_review" : "open");
   return created.id;
+}
+async function asAuthenticated(id, aal, sql, params = []) {
+  await setActor(id, aal);
+  await q("reset role");
+  await q("set role authenticated");
+  try {
+    return await one(sql, params);
+  } finally {
+    await q("reset role");
+  }
 }
 async function addProof(jobId, solverId) {
   await q(
@@ -807,6 +821,162 @@ async function main() {
     ["0", "0", "0"],
   );
   await q("reset role");
+
+  // --- admin review queue requires aal2, funds, reason on reject, and audit
+  await q("update public.user_accounts set wallet_balance_idr = 100000 where user_id = $1", [
+    requester,
+  ]);
+  const reviewApproveJob = await createJob(
+    requester,
+    "Review tugas disetujui",
+    25000,
+    "escrow",
+    true,
+  );
+  const reviewRejectJob = await createJob(requester, "Review tugas ditolak", 25000, "escrow", true);
+  const reviewLowFundsJob = await createJob(
+    requester,
+    "Review saldo kurang",
+    125000,
+    "escrow",
+    true,
+  );
+
+  let reviewDenied = "";
+  try {
+    await asAuthenticated(requester, "aal2", "select public.admin_review_job($1, true, null)", [
+      reviewApproveJob,
+    ]);
+  } catch (error) {
+    reviewDenied = error.message;
+  }
+  assert("review non-admin denied", reviewDenied.includes("JJ403 ADMIN_ONLY"), true);
+
+  reviewDenied = "";
+  try {
+    await asAuthenticated(admin, "aal1", "select public.admin_review_job($1, true, null)", [
+      reviewApproveJob,
+    ]);
+  } catch (error) {
+    reviewDenied = error.message;
+  }
+  assert("review aal1 admin denied", reviewDenied.includes("JJ403 ADMIN_ONLY"), true);
+
+  await setActor("", "aal1");
+  await q("reset role");
+  await q("set role anon");
+  let anonReviewDenied = false;
+  try {
+    await one("select public.admin_review_job($1, true, null)", [reviewApproveJob]);
+  } catch (error) {
+    anonReviewDenied = error.message.includes("permission denied");
+  } finally {
+    await q("reset role");
+  }
+  assert("review rpc unavailable to anon", anonReviewDenied, true);
+
+  assert(
+    "review approve",
+    await asAuthenticated(admin, "aal2", "select public.admin_review_job($1, true, null) as s", [
+      reviewApproveJob,
+    ]).then((row) => row.s),
+    "open",
+  );
+  const approvedReview = await one(
+    "select status, admin_review_reason from public.micro_jobs where id = $1",
+    [reviewApproveJob],
+  );
+  assert(
+    "review approval stored",
+    [approvedReview.status, approvedReview.admin_review_reason],
+    ["open", null],
+  );
+  assert(
+    "review approval keeps wallet balance",
+    String(
+      await one("select wallet_balance_idr from public.user_accounts where user_id = $1", [
+        requester,
+      ]).then((row) => row.wallet_balance_idr),
+    ),
+    "100000",
+  );
+
+  let missingReason = "";
+  try {
+    await asAuthenticated(admin, "aal2", "select public.admin_review_job($1, false, null)", [
+      reviewRejectJob,
+    ]);
+  } catch (error) {
+    missingReason = error.message;
+  }
+  assert(
+    "review rejection reason required",
+    missingReason.includes("JJ400 REVIEW_REASON_REQUIRED"),
+    true,
+  );
+
+  const rejectionReason = "Informasi tugas perlu diperjelas sebelum ditayangkan.";
+  assert(
+    "review reject",
+    await asAuthenticated(admin, "aal2", "select public.admin_review_job($1, false, $2) as s", [
+      reviewRejectJob,
+      rejectionReason,
+    ]).then((row) => row.s),
+    "rejected",
+  );
+  const rejectedReview = await one(
+    "select status, admin_review_reason from public.micro_jobs where id = $1",
+    [reviewRejectJob],
+  );
+  assert(
+    "review rejection stored",
+    [rejectedReview.status, rejectedReview.admin_review_reason],
+    ["rejected", rejectionReason],
+  );
+
+  await q("update public.user_accounts set wallet_balance_idr = 0 where user_id = $1", [requester]);
+  let insufficientFunds = "";
+  try {
+    await asAuthenticated(admin, "aal2", "select public.admin_review_job($1, true, null)", [
+      reviewLowFundsJob,
+    ]);
+  } catch (error) {
+    insufficientFunds = error.message;
+  }
+  assert(
+    "review approval needs funds",
+    insufficientFunds.includes("JJ402 INSUFFICIENT_FUNDS"),
+    true,
+  );
+  assert(
+    "review low-funds job stays queued",
+    await one("select status from public.micro_jobs where id = $1", [reviewLowFundsJob]).then(
+      (row) => row.status,
+    ),
+    "needs_review",
+  );
+  const reviewAudits = await one(
+    "select count(*)::int as n from public.admin_audit_log where action in ('admin_review_job_approved', 'admin_review_job_rejected')",
+  );
+  assert("review audit entries", reviewAudits.n, 2);
+  const approvalAudit = await one(
+    "select action, before->>'status' as previous_status, after->>'status' as next_status from public.admin_audit_log where target_id = $1",
+    [reviewApproveJob],
+  );
+  assert(
+    "review approval audit details",
+    [approvalAudit.action, approvalAudit.previous_status, approvalAudit.next_status],
+    ["admin_review_job_approved", "needs_review", "open"],
+  );
+  const rejectionAudit = await one(
+    "select action, after->>'admin_review_reason' as reason from public.admin_audit_log where target_id = $1",
+    [reviewRejectJob],
+  );
+  assert(
+    "review rejection audit details",
+    [rejectionAudit.action, rejectionAudit.reason],
+    ["admin_review_job_rejected", rejectionReason],
+  );
 
   console.log("\nALL RUNTIME CHECKS PASSED");
 }
