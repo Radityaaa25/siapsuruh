@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import { SosActions } from "@/components/safety-actions";
 import type { Job } from "@/lib/types";
+import { JobPageLoading, useEnsureJob } from "@/lib/use-ensure-job";
 
 function stepsFor(job: Job): Step[] {
   const order = ["open", "claimed", "in_progress", "submitted", "completed"];
@@ -23,8 +24,8 @@ export function KerjakanClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
-  const { getJob, toggleChecklist, uploadProof, submitProof } = useDemo();
-  const job = getJob(id);
+  const { toggleChecklist, uploadProof, submitProof } = useDemo();
+  const { job, loading } = useEnsureJob(id);
   const [mode, setMode] = useState<"offline" | "online">(job?.mode ?? "offline");
   const [busy, setBusy] = useState(false);
 
@@ -43,6 +44,8 @@ export function KerjakanClient() {
   const canSubmit = allDone && photos.length > 0 && destinationDone;
   const progress = job?.checklist.length ? Math.round((doneCount / job.checklist.length) * 100) : 0;
   const steps = useMemo(() => (job ? stepsFor(job) : []), [job]);
+
+  if (!job && loading) return <JobPageLoading />;
 
   if (!job) {
     return (

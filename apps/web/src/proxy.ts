@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 
-const APP_ROUTE = /^\/(beranda|peta|tugasku|dompet|profil|notifikasi|izin|tugas)(\/|$)/;
+const APP_ROUTE = /^\/(beranda|peta|tugasku|dompet|profil|notifikasi|izin|chat|tugas)(\/|$)/;
 
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

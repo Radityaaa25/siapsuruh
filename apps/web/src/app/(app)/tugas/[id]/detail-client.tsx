@@ -37,6 +37,7 @@ export function TugasDetailClient() {
   const { state, getJob, claimJob, loadJob } = useDemo();
   const job = getJob(id);
   const [loading, setLoading] = useState(false);
+  const [claiming, setClaiming] = useState(false);
 
   useEffect(() => {
     if (job || !id) return;
@@ -118,6 +119,8 @@ export function TugasDetailClient() {
       actions.in_progress ?? { label: "Buka Chat", href: `/tugas/${id}/chat`, icon: "message" });
 
   async function claim() {
+    if (claiming) return;
+    setClaiming(true);
     try {
       const claimed = await claimJob(id);
       if (!claimed) {
@@ -133,6 +136,8 @@ export function TugasDetailClient() {
       router.push(`/tugas/${id}/bayar`);
     } catch (error) {
       toast.error(errorMessage(error));
+    } finally {
+      setClaiming(false);
     }
   }
 
@@ -327,27 +332,17 @@ export function TugasDetailClient() {
           <Card className="card--pad">
             <div className="card-head">
               <h2>Requester</h2>
-              <Badge variant="silver">{isRequester ? "Kamu" : "Silver"}</Badge>
+              <Badge variant="silver">{isRequester ? "Kamu" : "Requester"}</Badge>
             </div>
             <div className="row gap-12">
               <Avatar size="lg">{job.poster.initials}</Avatar>
               <div className="grow">
                 <div className="strong">{job.poster.name}</div>
                 <div className="rating-inline">
-                  <Icon name="star-fill" /> {job.poster.rating.toLocaleString("id-ID")} • 14 tugas
-                  selesai
+                  <Icon name="star-fill" /> {job.poster.rating.toLocaleString("id-ID")}
+                  {job.poster.verified ? " • Terverifikasi" : ""}
                 </div>
-                <div className="tiny mt-2">Bergabung sejak 2025</div>
               </div>
-            </div>
-            <div className="divider" />
-            <div className="row--between small">
-              <span className="muted">Penyelesaian</span>
-              <strong>97%</strong>
-            </div>
-            <div className="row--between small mt-4">
-              <span className="muted">Respons chat</span>
-              <strong>± 5 menit</strong>
             </div>
           </Card>
 
@@ -506,8 +501,8 @@ export function TugasDetailClient() {
                     <Icon name="scale" /> Tawar Harga
                   </Link>
                 </Button>
-                <Button size="lg" className="grow" onClick={claim}>
-                  <Icon name="bolt" /> Ambil Tugas
+                <Button size="lg" className="grow" onClick={claim} disabled={claiming}>
+                  <Icon name="bolt" /> {claiming ? "Mengambil…" : "Ambil Tugas"}
                 </Button>
               </>
             )

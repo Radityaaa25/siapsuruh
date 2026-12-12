@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   AccountRow,
+  DisputeRow,
+  JobReviewRow,
   JobRow,
   JobStopRow,
   LedgerRow,
@@ -42,7 +44,9 @@ export async function getAccount(client: SupabaseClient, userId: string) {
   return unwrap(
     await client
       .from("user_accounts")
-      .select("user_id,wallet_balance_idr,escrow_balance_idr,reward_points,cod_debt_idr")
+      .select(
+        "user_id,wallet_balance_idr,escrow_balance_idr,reward_points,cod_debt_idr,cancelled_jobs",
+      )
       .eq("user_id", userId)
       .maybeSingle<AccountRow>(),
   );
@@ -234,6 +238,37 @@ export async function listBlockedUserIds(client: SupabaseClient, userId: string)
         .returns<{ blocked_id: string }[]>(),
     ) ?? [];
   return rows.map((row) => row.blocked_id);
+}
+
+export async function listDisputesForJobs(client: SupabaseClient, jobIds: string[]) {
+  if (jobIds.length === 0) return [] as DisputeRow[];
+  return (
+    unwrap(
+      await client
+        .from("disputes")
+        .select("job_id,reason,resolution")
+        .in("job_id", jobIds)
+        .returns<DisputeRow[]>(),
+    ) ?? []
+  );
+}
+
+export async function listMyReviewsForJobs(
+  client: SupabaseClient,
+  reviewerId: string,
+  jobIds: string[],
+) {
+  if (jobIds.length === 0) return [] as JobReviewRow[];
+  return (
+    unwrap(
+      await client
+        .from("job_reviews")
+        .select("job_id,rating,comment")
+        .eq("reviewer_id", reviewerId)
+        .in("job_id", jobIds)
+        .returns<JobReviewRow[]>(),
+    ) ?? []
+  );
 }
 
 export async function listReviewsFor(client: SupabaseClient, userId: string) {

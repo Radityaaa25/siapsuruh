@@ -5,11 +5,13 @@ import {
   getMyCredit,
   getProfile,
   listBlockedUserIds,
+  listDisputesForJobs,
   listJobStops,
   listJobsByIds,
   listLedger,
   listMessages,
   listMyJobs,
+  listMyReviewsForJobs,
   listNearbyOfflineJobs,
   listNearbyOfflineJobsPage,
   listNotifications,
@@ -146,18 +148,24 @@ function levelProgress(completed: number): NonNullable<Profile["nextLevel"]> {
   return { label: "Level tertinggi", remaining: 0, percent: 100 };
 }
 
-function mapProfile(row: ProfileRow | null | undefined, userId: string): Profile {
+function mapProfile(
+  row: ProfileRow | null | undefined,
+  userId: string,
+  account?: AccountRow | null,
+): Profile {
   const name = row?.full_name ?? "Pengguna Siapsuruh";
   const rating =
     row?.avg_rating === null || row?.avg_rating === undefined ? 0 : num(row.avg_rating);
   const completed = row?.completed_jobs ?? 0;
   const reviews = row?.rating_count ?? 0;
+  const cancelled = account?.cancelled_jobs ?? 0;
+  const total = completed + cancelled;
   const next = levelProgress(completed);
   return {
     name,
     initials: initials(name) || userId.slice(0, 2).toUpperCase(),
     avatarUrl: row?.avatar_url ?? undefined,
-    area: "Bandung",
+    area: "",
     bio: row?.bio ?? "",
     rating: Number(rating.toFixed(1)),
     reviews,
@@ -167,7 +175,7 @@ function mapProfile(row: ProfileRow | null | undefined, userId: string): Profile
     phoneVerified: Boolean(row?.phone_verified_at),
     identityStatus: row?.identity_status ?? "unverified",
     skills: [],
-    completionRate: 100,
+    completionRate: total > 0 ? Math.round((completed / total) * 100) : 100,
     pointsToNext: next.remaining > 0 ? `${next.label} · ${next.remaining} tugas lagi` : next.label,
     nextLevel: next,
   };
@@ -236,6 +244,9 @@ function mapJob(
     lng?: number;
     proofs?: JobProof[];
     stops?: JobStopRow[];
+    photos?: string[];
+    dispute?: Job["dispute"];
+    review?: Job["review"];
   },
 ): Job {
   const posterName = opts.requesterProfile?.full_name ?? "Requester";
@@ -291,11 +302,14 @@ function mapJob(
         }
       : undefined,
     role,
+    photos: opts.photos ?? [],
     proofs: opts.proofs ?? [],
     proofPhotos: (opts.proofs ?? []).map((proof) => proof.label),
     stops: opts.stops?.length ? mapStops(opts.stops) : undefined,
     isRoute: row.is_route ?? false,
     routeDistanceM: row.route_distance_m ?? 0,
+    dispute: opts.dispute,
+    review: opts.review,
     submittedAt: row.submitted_at ? timeAgo(row.submitted_at) : undefined,
     completedAt: row.completed_at ? timeAgo(row.completed_at) : undefined,
   };
@@ -410,6 +424,35 @@ async function signChatImages(
 
 export type FeedPage = { jobs: Job[]; cursor?: NearbyCursor; hasMore: boolean };
 
+async function signStoragePaths(
+  client: SupabaseClient,
+  bucket: string,
+  paths: string[],
+): Promise<Map<string, string>> {
+  const unique = [...new Set(paths.filter(Boolean))];
+  if (unique.length === 0) return new Map();
+  try {
+    const { data } = await client.storage.from(bucket).createSignedUrls(unique, 3600);
+    const map = new Map<string, string>();
+    for (const item of data ?? []) {
+      if (item.signedUrl && item.path) map.set(item.path, item.signedUrl);
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
+function postingPhotoPaths(rows: JobRow[]): string[] {
+  return rows.flatMap((row) => row.ai_meta?.posting_photos ?? []);
+}
+
+function mapPhotoUrls(row: JobRow, signed: Map<string, string>): string[] {
+  return (row.ai_meta?.posting_photos ?? [])
+    .map((path) => signed.get(path))
+    .filter((url): url is string => Boolean(url));
+}
+
 async function buildFeed(
   client: SupabaseClient,
   userId: string,
@@ -440,6 +483,7 @@ async function buildFeed(
     profileIds.filter((id): id is string => Boolean(id)),
   );
   const profileMap = new Map(profiles.map((row) => [row.id, row]));
+  const feedPhotos = await signStoragePaths(client, "proofs", postingPhotoPaths(rows));
 
   const jobs = rows.map((row) => {
     const meta = nearMeta.get(row.id);
@@ -450,6 +494,7 @@ async function buildFeed(
       distanceM: num(meta?.distance_m),
       lat: meta?.lat ?? undefined,
       lng: meta?.lng ?? undefined,
+      photos: mapPhotoUrls(row, feedPhotos),
     });
   });
 
@@ -490,12 +535,16 @@ export async function loadRemoteState(
   ]);
   // Include jobs the user bid on so negotiation chat loads for the bidder too.
   const chatJobIds = [...new Set([...jobIds, ...offers.map((row) => row.job_id)])];
-  const [messages, proofs, stops] = await Promise.all([
+  const [messages, proofs, stops, disputes, myJobReviews] = await Promise.all([
     listMessages(client, chatJobIds),
     listProofs(client, chatJobIds),
     listJobStops(client, chatJobIds),
+    listDisputesForJobs(client, chatJobIds),
+    listMyReviewsForJobs(client, userId, chatJobIds),
   ]);
   const chatImages = await signChatImages(client, messages);
+  const disputeMap = new Map(disputes.map((row) => [row.job_id, row]));
+  const myReviewMap = new Map(myJobReviews.map((row) => [row.job_id, row]));
   const proofMap = new Map<string, JobProof[]>();
   for (const proof of proofs) {
     const list = proofMap.get(proof.job_id) ?? [];
@@ -527,9 +576,10 @@ export async function loadRemoteState(
   const reviewJobMap = new Map(reviewJobs.map((row) => [row.id, row.title]));
   const reviewProfileMap = new Map(reviewProfiles.map((row) => [row.id, row]));
   const blockedUserIds = await listBlockedUserIds(client, userId);
+  const myPhotos = await signStoragePaths(client, "proofs", postingPhotoPaths(myJobs));
 
   return {
-    profile: mapProfile(profile, userId),
+    profile: mapProfile(profile, userId, account),
     balance: account ? num(account.wallet_balance_idr) : 0,
     escrow: account ? num(account.escrow_balance_idr) : 0,
     points: account?.reward_points ?? 0,
@@ -541,12 +591,25 @@ export async function loadRemoteState(
     feedCursor: feedPage.cursor,
     feedHasMore: feedPage.hasMore,
     mine: myJobs.map((row) => {
+      const dispute = disputeMap.get(row.id);
+      const myReview = myReviewMap.get(row.id);
       return mapJob(row, {
         userId,
         requesterProfile: profileMap.get(row.requester_id),
         solverProfile: row.solver_id ? profileMap.get(row.solver_id) : undefined,
         proofs: proofMap.get(row.id),
         stops: stopMap.get(row.id),
+        photos: mapPhotoUrls(row, myPhotos),
+        dispute: dispute
+          ? {
+              reason: dispute.reason,
+              chronology: dispute.reason,
+              status: dispute.resolution ? "resolved" : "review",
+            }
+          : undefined,
+        review: myReview
+          ? { rating: myReview.rating, comment: myReview.comment ?? undefined }
+          : undefined,
       });
     }),
     offers: offers.map(mapOffer),
@@ -571,12 +634,17 @@ export async function fetchJobById(
 ): Promise<Job | null> {
   const row = await getJob(client, jobId);
   if (!row) return null;
-  const [requesterProfile, solverProfile, proofs, stops] = await Promise.all([
+  const [requesterProfile, solverProfile, proofs, stops, disputes, myReviews] = await Promise.all([
     getProfile(client, row.requester_id),
     row.solver_id ? getProfile(client, row.solver_id) : Promise.resolve(null),
     listProofs(client, [jobId]),
     listJobStops(client, [jobId]),
+    listDisputesForJobs(client, [jobId]),
+    listMyReviewsForJobs(client, userId, [jobId]),
   ]);
+  const photoUrls = await signStoragePaths(client, "proofs", postingPhotoPaths([row]));
+  const dispute = disputes[0];
+  const myReview = myReviews[0];
   return mapJob(row, {
     userId,
     requesterProfile: requesterProfile ?? undefined,
@@ -586,6 +654,17 @@ export async function fetchJobById(
       stopId: proof.stop_id ?? undefined,
     })),
     stops,
+    photos: mapPhotoUrls(row, photoUrls),
+    dispute: dispute
+      ? {
+          reason: dispute.reason,
+          chronology: dispute.reason,
+          status: dispute.resolution ? "resolved" : "review",
+        }
+      : undefined,
+    review: myReview
+      ? { rating: myReview.rating, comment: myReview.comment ?? undefined }
+      : undefined,
   });
 }
 

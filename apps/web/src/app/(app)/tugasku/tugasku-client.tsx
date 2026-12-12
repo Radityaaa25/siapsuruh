@@ -247,9 +247,9 @@ export function TugaskuClient() {
                       <div className="job-title">{job.title}</div>
                       <div className="job-sub">
                         {job.role === "requester"
-                          ? `Solver: ${job.status === "open" ? "belum ada" : "Rani Putri"} • ${
-                              job.status === "in_progress" ? "sudah check-in" : "Dago"
-                            }`
+                          ? `Solver: ${
+                              job.solver?.name ?? (job.status === "open" ? "belum ada" : "Solver")
+                            } • ${job.area || "—"}`
                           : `Requester: ${job.poster.name} • ± ${job.distanceM} m`}
                       </div>
                     </div>

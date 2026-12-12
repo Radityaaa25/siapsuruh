@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
+import { JobPageLoading, useEnsureJob } from "@/lib/use-ensure-job";
 
 const CATEGORY_ICON: Record<string, string> = {
   "angkut-barang": "package",
@@ -22,11 +23,13 @@ export function SelesaiClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
-  const { state, getJob, submitReview } = useDemo();
-  const job = getJob(id);
+  const { state, submitReview } = useDemo();
+  const { job, loading } = useEnsureJob(id);
   const [rating, setRating] = useState(job?.review?.rating ?? 0);
   const [comment, setComment] = useState(job?.review?.comment ?? "");
   const [busy, setBusy] = useState(false);
+
+  if (!job && loading) return <JobPageLoading />;
 
   if (!job) {
     return (
@@ -35,6 +38,21 @@ export function SelesaiClient() {
           <Icon name="check-circle" />
         </div>
         <h3>Tugas tidak ditemukan</h3>
+        <Button asChild className="mt-12">
+          <Link href="/tugasku">Kembali</Link>
+        </Button>
+      </Card>
+    );
+  }
+
+  if (job.role !== "requester" && job.role !== "solver") {
+    return (
+      <Card className="empty">
+        <div className="empty-icon">
+          <Icon name="lock" />
+        </div>
+        <h3>Hanya untuk pihak tugas</h3>
+        <p>Ringkasan hanya bisa dilihat Requester dan Solver tugas ini.</p>
         <Button asChild className="mt-12">
           <Link href="/tugasku">Kembali</Link>
         </Button>
@@ -58,6 +76,7 @@ export function SelesaiClient() {
   }
 
   const otherName = job.role === "requester" ? (job.solver?.name ?? "Solver") : job.poster.name;
+  const isSolver = job.role === "solver";
 
   async function sendRating() {
     if (rating === 0) {
@@ -92,14 +111,26 @@ export function SelesaiClient() {
         <div className="success-burst">
           <Icon name="check" />
         </div>
-        <h1 style={{ fontSize: 26, marginTop: 18, letterSpacing: "-0.5px" }}>Pembayaran cair!</h1>
+        <h1 style={{ fontSize: 26, marginTop: 18, letterSpacing: "-0.5px" }}>
+          {isSolver ? "Pembayaran cair!" : "Tugas selesai!"}
+        </h1>
         <div className="row gap-8 mt-8" style={{ justifyContent: "center" }}>
-          <span className="payout-pill">+{formatRupiah(job.price)}</span>
-          <span className="points-pill" style={{ fontSize: 13, padding: "4px 10px" }}>
-            <Icon name="star-fill" /> +{job.points} poin
-          </span>
+          {isSolver ? (
+            <>
+              <span className="payout-pill">+{formatRupiah(job.price)}</span>
+              <span className="points-pill" style={{ fontSize: 13, padding: "4px 10px" }}>
+                <Icon name="star-fill" /> +{job.points} poin
+              </span>
+            </>
+          ) : (
+            <span className="payout-pill">-{formatRupiah(job.price)}</span>
+          )}
         </div>
-        <p className="small muted mt-8">Saldo sudah masuk ke dompet Siapsuruh milikmu.</p>
+        <p className="small muted mt-8">
+          {isSolver
+            ? "Saldo sudah masuk ke dompet Siapsuruh milikmu."
+            : "Terima kasih. Dana diteruskan ke Solver dan keluar dari escrow."}
+        </p>
       </div>
 
       <div className="grid-2--even mt-20">

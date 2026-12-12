@@ -21,6 +21,7 @@ export type AccountRow = {
   escrow_balance_idr: Idr;
   reward_points: number;
   cod_debt_idr: Idr;
+  cancelled_jobs: number;
 };
 
 export type JobRow = {
@@ -37,7 +38,11 @@ export type JobRow = {
   reward_points_offer: number;
   ai_checklist: ChecklistRow[] | null;
   checklist_state: ChecklistRow[] | null;
-  ai_meta: { estimatedMinutes?: number; skills?: string[] } | null;
+  ai_meta: {
+    estimatedMinutes?: number;
+    skills?: string[];
+    posting_photos?: string[];
+  } | null;
   payment_method: "escrow" | "cod";
   commission_idr: Idr;
   status: string;
@@ -129,4 +134,16 @@ export type ReviewRow = {
   rating: number;
   comment: string | null;
   created_at: string;
+};
+
+export type DisputeRow = {
+  job_id: string;
+  reason: string;
+  resolution: string | null;
+};
+
+export type JobReviewRow = {
+  job_id: string;
+  rating: number;
+  comment: string | null;
 };

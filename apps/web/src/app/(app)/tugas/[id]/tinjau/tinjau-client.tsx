@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
+import { JobPageLoading, useEnsureJob } from "@/lib/use-ensure-job";
 
 function stepsFor(job: Job): Step[] {
   return ["Dibuka", "Disepakati", "Dikerjakan", "Dikirim", "Selesai"].map((label, i) => ({
@@ -21,11 +22,13 @@ export function TinjauClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
-  const { state, getJob, confirmJob, requestRevision } = useDemo();
-  const job = getJob(id);
+  const { state, confirmJob, requestRevision } = useDemo();
+  const { job, loading } = useEnsureJob(id);
   const [busy, setBusy] = useState(false);
   const [revisionNote, setRevisionNote] = useState("");
   const [showRevision, setShowRevision] = useState(false);
+
+  if (!job && loading) return <JobPageLoading />;
 
   if (!job) {
     return (
@@ -34,6 +37,21 @@ export function TinjauClient() {
           <Icon name="eye" />
         </div>
         <h3>Tugas tidak ditemukan</h3>
+        <Button asChild className="mt-12">
+          <Link href="/tugasku">Kembali</Link>
+        </Button>
+      </Card>
+    );
+  }
+
+  if (job.role !== "requester" && job.role !== "solver") {
+    return (
+      <Card className="empty">
+        <div className="empty-icon">
+          <Icon name="lock" />
+        </div>
+        <h3>Hanya untuk pihak tugas</h3>
+        <p>Bukti pekerjaan hanya bisa dilihat Requester dan Solver tugas ini.</p>
         <Button asChild className="mt-12">
           <Link href="/tugasku">Kembali</Link>
         </Button>
@@ -128,38 +146,32 @@ export function TinjauClient() {
               Bukti dari {proofAuthor}
             </span>
           </div>
-          <Badge variant="success" icon="camera">
-            Diambil via kamera
+          <Badge variant={photos.length ? "success" : "outline"} icon="camera">
+            {photos.length ? `${photos.length} foto` : "Belum ada"}
           </Badge>
         </div>
-        <div className="photo-thumb">
-          <div style={{ display: "grid", gap: 6, placeItems: "center", textAlign: "center" }}>
-            <Icon name="camera" size={40} />
-            <span className="small strong" style={{ color: "var(--on-primary)" }}>
-              Foto bukti pekerjaan
-            </span>
-            <span className="tiny" style={{ color: "var(--on-primary)", opacity: 0.75 }}>
-              Pratinjau keamanan · {photos.length || 3} foto
-            </span>
+        {photos.length === 0 ? (
+          <div className="notice notice--warning mt-12">
+            <Icon name="warning" />
+            <span>Belum ada bukti foto yang diunggah oleh Solver.</span>
           </div>
-          <span className="badge badge--success pt-badge">
-            <Icon name="check-circle" /> Timestamp server
-          </span>
-        </div>
-        <div className="row gap-8 mt-12">
-          {(photos.length > 0 ? photos : ["bukti-1.jpg", "bukti-2.jpg", "bukti-3.jpg"])
-            .slice(0, 3)
-            .map((photo) => (
-              <div
-                className="photo-thumb"
-                key={photo}
-                style={{ width: 72, height: 56, borderRadius: 10 }}
-                title={photo}
-              >
-                <Icon name="camera" className="icon--sm" />
-              </div>
-            ))}
-        </div>
+        ) : (
+          <>
+            <div className="row gap-8 mt-12 wrap">
+              {photos.slice(0, 3).map((photo) => (
+                <div
+                  className="photo-thumb"
+                  key={photo}
+                  style={{ width: 72, height: 56, borderRadius: 10 }}
+                  title={photo}
+                >
+                  <Icon name="image" className="icon--sm" />
+                </div>
+              ))}
+            </div>
+            <p className="tiny muted mt-8">{photos.join(", ")}</p>
+          </>
+        )}
       </Card>
 
       <Card className="card--pad mb-16">
