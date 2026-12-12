@@ -4,11 +4,7 @@ import { AppPreview } from "@/components/app-preview";
 import { HeroHeadline } from "@/components/hero-headline";
 import { LandingMotion } from "@/components/landing-motion";
 import { PlaneIcon } from "@/components/plane-icon";
-
-const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
-const ADMIN_URL = (process.env.NEXT_PUBLIC_ADMIN_URL ?? "http://localhost:3001").replace(/\/$/, "");
-
-const app = (path: string) => `${APP_URL}${path}`;
+import { appUrl as app } from "@/lib/url";
 
 const steps = [
   {
@@ -364,7 +360,6 @@ export default function LandingPage() {
               <Link href="/kebijakan-privasi">Kebijakan privasi</Link>
               <Link href="/syarat">Syarat layanan</Link>
               <a href="#faq">FAQ</a>
-              <a href={ADMIN_URL}>Panel moderator</a>
             </div>
           </div>
           <div className="lp-footer-bottom">

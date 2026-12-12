@@ -400,27 +400,10 @@ as $$
     );
 $$;
 
-create or replace function public.is_job_bidder(p_job_id uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1
-    from public.job_offers o
-    where o.job_id = p_job_id
-      and o.solver_id = (select auth.uid())
-  );
-$$;
-
 revoke all on function public.is_admin() from public, anon;
 revoke all on function public.is_job_party(uuid) from public, anon;
-revoke all on function public.is_job_bidder(uuid) from public, anon;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.is_job_party(uuid) to authenticated;
-grant execute on function public.is_job_bidder(uuid) to authenticated;
 
 revoke create on schema public from public, anon, authenticated;
 
@@ -509,8 +492,8 @@ create policy categories_read on public.job_categories
   for select to anon, authenticated
   using (true);
 
--- Jobs: open jobs are visible to everyone signed in; owners, solvers and
--- bidders see their own jobs. Private coordinates live in another table.
+-- Jobs: open jobs are visible to everyone signed in; owners and solvers see
+-- their own jobs. Private coordinates live in another table.
 drop policy if exists jobs_read on public.micro_jobs;
 create policy jobs_read on public.micro_jobs
   for select to authenticated
@@ -518,7 +501,6 @@ create policy jobs_read on public.micro_jobs
     status = 'open'
     or requester_id = (select auth.uid())
     or solver_id = (select auth.uid())
-    or public.is_job_bidder(id)
     or public.is_admin()
   );
 
@@ -570,15 +552,15 @@ create policy proofs_insert_solver on public.job_proofs
       select 1 from public.micro_jobs j
       where j.id = job_id
         and j.solver_id = (select auth.uid())
-        and j.status in ('funded','in_progress','submitted')
+        and j.status in ('in_progress','submitted')
     )
   );
 
--- Chat (bidders may chat during negotiation, before the job is funded)
+-- Chat
 drop policy if exists messages_read on public.job_messages;
 create policy messages_read on public.job_messages
   for select to authenticated
-  using (public.is_job_party(job_id) or public.is_job_bidder(job_id));
+  using (public.is_job_party(job_id));
 
 drop policy if exists messages_insert_party on public.job_messages;
 create policy messages_insert_party on public.job_messages
@@ -588,11 +570,8 @@ create policy messages_insert_party on public.job_messages
     and exists (
       select 1 from public.micro_jobs j
       where j.id = job_id
-        and (
-          j.requester_id = (select auth.uid())
-          or j.solver_id = (select auth.uid())
-          or public.is_job_bidder(j.id)
-        )
+        and (j.requester_id = (select auth.uid()) or j.solver_id = (select auth.uid()))
+        and j.status in ('funded','in_progress','submitted','disputed')
     )
   );
 
@@ -798,7 +777,7 @@ begin
     st_distance(j.geom_public, v_point),
     j.created_at
   from public.micro_jobs j
-  where (j.status = 'open' or public.is_job_bidder(j.id))
+  where j.status = 'open'
     and j.job_mode = 'offline'
     and j.geom_public is not null
     and (p_category is null or j.category = p_category)
@@ -2264,7 +2243,7 @@ begin
           select 1 from public.micro_jobs j
           where j.id = (storage.foldername(name))[1]::uuid
             and j.solver_id = (select auth.uid())
-            and j.status in ('funded','in_progress','submitted')
+            and j.status in ('in_progress','submitted')
         )
       )
     $policy$;
@@ -3526,49 +3505,161 @@ begin
 end;
 $$;
 
--- Siapsuruh v3.0 reference seed.
--- No demo accounts are inserted here: create users through Supabase Auth so
--- the on_auth_user_created trigger can provision their profile and account.
+-- ============================================================================
+-- 20261211000300_negotiating_visibility.sql
+-- ============================================================================
+-- A job switches to 'negotiating' the moment a solver sends an offer, which
+-- drops it from the 'open' feed. Let the bidder keep reading the job (and its
+-- public coordinates) so it stays visible to them.
 
-insert into public.job_categories (slug, label, mode_hint, price_floor_idr) values
-  ('angkut-barang', 'Angkat Barang', 'offline', 20000),
-  ('antri-belanja', 'Antri & Belanja', 'offline', 15000),
-  ('desain', 'Desain', 'online', 30000),
-  ('kebersihan', 'Kebersihan', 'offline', 20000),
-  ('perbaikan', 'Perbaikan', 'offline', 25000),
-  ('kurir', 'Kurir', 'offline', 15000),
-  ('lainnya', 'Lainnya', 'both', 15000)
-on conflict (slug) do update
-set label = excluded.label,
-    mode_hint = excluded.mode_hint,
-    price_floor_idr = excluded.price_floor_idr;
+create or replace function public.is_job_bidder(p_job_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.job_offers o
+    where o.job_id = p_job_id
+      and o.solver_id = (select auth.uid())
+  );
+$$;
 
-insert into public.app_settings (key, value) values
-  ('platform_fee_pct', '0'::jsonb),
-  ('topup_daily_cap_idr', '500000'::jsonb),
-  ('checkin_radius_m', '150'::jsonb),
-  ('checkin_max_accuracy_m', '100'::jsonb),
-  ('kill_claims', 'false'::jsonb),
-  ('kill_withdraw', 'false'::jsonb),
-  ('kill_ai', 'false'::jsonb),
-  ('point_value_idr', '10'::jsonb),
-  ('min_redeem_points', '500'::jsonb),
-  ('auto_release_hours', '24'::jsonb),
-  ('min_withdrawal_idr', '25000'::jsonb),
-  ('max_active_jobs_per_solver', '2'::jsonb)
-on conflict (key) do update
-set value = excluded.value,
-    updated_at = now();
+revoke all on function public.is_job_bidder(uuid) from public, anon;
+grant execute on function public.is_job_bidder(uuid) to authenticated;
 
--- Promote an existing account to admin after it has signed up:
--- insert into public.admin_roles (user_id, role)
--- select id, 'admin' from auth.users where email = 'admin@example.com'
--- on conflict (user_id) do update set role = excluded.role;
+drop policy if exists jobs_read on public.micro_jobs;
+create policy jobs_read on public.micro_jobs
+  for select to authenticated
+  using (
+    status = 'open'
+    or requester_id = (select auth.uid())
+    or solver_id = (select auth.uid())
+    or public.is_job_bidder(id)
+    or public.is_admin()
+  );
+
+-- Include jobs the caller has bid on, even after they leave 'open', so the feed
+-- still carries their coordinates.
+create or replace function public.nearby_jobs(
+  p_lat double precision,
+  p_lng double precision,
+  p_radius_m integer default 2000,
+  p_category text default null,
+  p_cursor_distance_m double precision default null,
+  p_cursor_created_at timestamptz default null,
+  p_cursor_id uuid default null,
+  p_limit integer default 20
+)
+returns table (
+  id uuid,
+  title text,
+  category text,
+  job_mode text,
+  area_label text,
+  price_idr bigint,
+  reward_points_offer integer,
+  ai_checklist jsonb,
+  lat double precision,
+  lng double precision,
+  distance_m double precision,
+  created_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, public, extensions, pg_temp
+as $$
+declare
+  v_point geography;
+  v_limit integer := least(greatest(coalesce(p_limit, 20), 1), 50);
+begin
+  if (select auth.uid()) is null then
+    raise exception 'JJ401 UNAUTHENTICATED' using errcode = 'P0001';
+  end if;
+  if p_lat is null or p_lng is null or p_lat < -90 or p_lat > 90 or p_lng < -180 or p_lng > 180 then
+    raise exception 'JJ400 INVALID_LOCATION' using errcode = 'P0001';
+  end if;
+  if p_radius_m is null or p_radius_m < 100 or p_radius_m > 5000 then
+    raise exception 'JJ400 INVALID_RADIUS' using errcode = 'P0001';
+  end if;
+
+  v_point := st_setsrid(st_makepoint(p_lng, p_lat), 4326)::geography;
+
+  return query
+  select
+    j.id,
+    j.title,
+    j.category,
+    j.job_mode,
+    j.area_label,
+    j.price_idr,
+    j.reward_points_offer,
+    j.ai_checklist,
+    st_y(j.geom_public::geometry),
+    st_x(j.geom_public::geometry),
+    st_distance(j.geom_public, v_point),
+    j.created_at
+  from public.micro_jobs j
+  where (j.status = 'open' or public.is_job_bidder(j.id))
+    and j.job_mode = 'offline'
+    and j.geom_public is not null
+    and (p_category is null or j.category = p_category)
+    and st_dwithin(j.geom_public, v_point, p_radius_m)
+    and (
+      p_cursor_distance_m is null
+      or p_cursor_created_at is null
+      or p_cursor_id is null
+      or st_distance(j.geom_public, v_point) > p_cursor_distance_m
+      or (
+        st_distance(j.geom_public, v_point) = p_cursor_distance_m
+        and (
+          j.created_at < p_cursor_created_at
+          or (j.created_at = p_cursor_created_at and j.id < p_cursor_id)
+        )
+      )
+    )
+  order by 11 asc, j.created_at desc, j.id desc
+  limit v_limit;
+end;
+$$;
+
+-- ============================================================================
+-- 20261211000400_chat_negotiation.sql
+-- ============================================================================
+-- Let a bidder (and the requester) chat during negotiation, before the job is
+-- funded. Previously messages were only allowed once the job was funded, so a
+-- solver who had just sent an offer hit a row-level security error.
+
+drop policy if exists messages_read on public.job_messages;
+create policy messages_read on public.job_messages
+  for select to authenticated
+  using (public.is_job_party(job_id) or public.is_job_bidder(job_id));
+
+drop policy if exists messages_insert_party on public.job_messages;
+create policy messages_insert_party on public.job_messages
+  for insert to authenticated
+  with check (
+    sender_id = (select auth.uid())
+    and exists (
+      select 1 from public.micro_jobs j
+      where j.id = job_id
+        and (
+          j.requester_id = (select auth.uid())
+          or j.solver_id = (select auth.uid())
+          or public.is_job_bidder(j.id)
+        )
+        and j.status in ('open','negotiating','funded','in_progress','submitted','disputed')
+    )
+  );
 
 -- ============================================================================
 -- 20261211000500_realtime_publication.sql
--- Publish tables the client subscribes to for live chat/notifications.
 -- ============================================================================
+-- Publish the tables the client subscribes to for live chat, notifications and
+-- job/offer status. Guarded so it also applies to plain Postgres (pglite).
 do $$
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
@@ -3592,6 +3683,49 @@ begin
 end;
 $$;
 
+-- ============================================================================
+-- 20261211000600_proof_upload.sql
+-- ============================================================================
+-- A solver may attach proof photos as soon as the job is claimed (funded), not
+-- only after check-in. Broadens the insert policies for job_proofs and storage.
+
+drop policy if exists proofs_insert_solver on public.job_proofs;
+create policy proofs_insert_solver on public.job_proofs
+  for insert to authenticated
+  with check (
+    uploader_id = (select auth.uid())
+    and exists (
+      select 1 from public.micro_jobs j
+      where j.id = job_id
+        and j.solver_id = (select auth.uid())
+        and j.status in ('funded','in_progress','submitted')
+    )
+  );
+
+do $$
+begin
+  if exists (select 1 from information_schema.schemata where schema_name = 'storage') then
+    execute 'drop policy if exists jj_proofs_insert on storage.objects';
+    execute $p$
+      create policy jj_proofs_insert on storage.objects
+      for insert to authenticated
+      with check (
+        bucket_id = 'proofs'
+        and exists (
+          select 1 from public.micro_jobs j
+          where j.id = (storage.foldername(name))[1]::uuid
+            and j.solver_id = (select auth.uid())
+            and j.status in ('funded','in_progress','submitted')
+        )
+      )
+    $p$;
+  end if;
+end;
+$$;
+
+-- ============================================================================
+-- 20261211000700_credit_limit.sql
+-- ============================================================================
 -- Per-account credit line: users can fund/claim jobs without topping up first.
 -- The shortfall becomes debt (credit_debt_idr), settled automatically from later
 -- balance, payouts, or redeemed points. COD commission debt (cod_debt_idr)
@@ -4091,17 +4225,49 @@ begin
   return query select p_job_id, 'funded'::text, v_amount;
 end;
 $$;
+
+-- ============================================================================
+-- 20261211000800_chat_any_status.sql
+-- ============================================================================
+-- Allow a party or bidder to send chat messages regardless of job status.
+-- Rejected/normal offers return the job to 'open', where chatting was blocked.
+-- Read access (messages_read) already grants the same people, so keep them in sync.
+
+drop policy if exists messages_insert_party on public.job_messages;
+create policy messages_insert_party on public.job_messages
+  for insert to authenticated
+  with check (
+    sender_id = (select auth.uid())
+    and exists (
+      select 1 from public.micro_jobs j
+      where j.id = job_id
+        and (
+          j.requester_id = (select auth.uid())
+          or j.solver_id = (select auth.uid())
+          or public.is_job_bidder(j.id)
+        )
+    )
+  );
+
 -- ============================================================================
 -- 20261211000900_proof_file_name.sql
--- Original proof file name for friendly display.
 -- ============================================================================
+-- Keep the original file name so the UI shows a friendly label instead of the
+-- long storage path.
 alter table public.job_proofs
   add column if not exists file_name text
     check (file_name is null or char_length(file_name) <= 200);
 
 -- ============================================================================
--- Security hardening (guarded, safe to re-run)
+-- 20261211001000_security_hardening.sql
 -- ============================================================================
+-- Security hardening: functions added in the COD/Midtrans migrations kept the
+-- default PUBLIC EXECUTE grant, so any (even anonymous) caller could invoke
+-- money-moving SECURITY DEFINER functions. Lock them down and tighten a few
+-- policies. Everything is guarded so this file is safe to re-run and does not
+-- depend on optional migrations being present.
+
+-- Internal helpers: no client role may execute them directly.
 do $$
 declare
   sig text;
@@ -4124,6 +4290,7 @@ begin
 end;
 $$;
 
+-- Payment state transitions may only be triggered by the server (service role).
 do $$
 begin
   if to_regprocedure('public.internal_mark_payment_paid(text,text,jsonb)') is not null then
@@ -4137,6 +4304,7 @@ begin
 end;
 $$;
 
+-- payments: read-only for the parties, writes only via service role.
 do $$
 begin
   if to_regclass('public.payments') is not null then
@@ -4147,6 +4315,8 @@ begin
 end;
 $$;
 
+-- A bidder only keeps access while their offer is still pending. Once accepted
+-- they are the solver (job party); once rejected/withdrawn they lose access.
 do $$
 begin
   if to_regprocedure('public.is_job_bidder(uuid)') is not null then
@@ -4173,6 +4343,7 @@ begin
 end;
 $$;
 
+-- Operational settings (limits, kill switches) are not public.
 do $$
 begin
   if to_regclass('public.app_settings') is not null then
@@ -4182,6 +4353,7 @@ begin
 end;
 $$;
 
+-- Lock down the public avatars bucket: images only, max 5 MB.
 do $$
 begin
   if exists (select 1 from information_schema.schemata where schema_name = 'storage') then
@@ -4194,20 +4366,9 @@ begin
 end;
 $$;
 
-commit;
-
 -- ============================================================================
--- Bootstrap admin (jalankan terpisah SETELAH akun admin mendaftar lewat app):
---
--- insert into public.admin_roles (user_id, role)
--- select id, 'admin' from auth.users where email = 'admin@example.com'
--- on conflict (user_id) do update set role = excluded.role;
---
--- MFA aal2 tetap harus didaftarkan dari Dashboard > Authentication > Users.
+-- 20261211001100_two_location.sql
 -- ============================================================================
-
-
--- ===== Fase 3: two-location jobs (20261211001100) =====
 -- Fase 3: two-location jobs (pickup + destination) with per-stop proofs.
 
 alter table public.micro_jobs
@@ -4597,8 +4758,9 @@ begin
 end;
 $$;
 
-
--- ===== Fase 4: chat photos (20261212000100) =====
+-- ============================================================================
+-- 20261212000100_chat_photos.sql
+-- ============================================================================
 -- Fase 4: photos in job chat.
 -- job_messages.image_path already exists; add a private chat bucket with
 -- party-scoped access.
@@ -4636,8 +4798,9 @@ begin
 end;
 $$;
 
-
--- ===== Fase B: safety (20261213000100) =====
+-- ============================================================================
+-- 20261213000100_safety.sql
+-- ============================================================================
 -- Fase B: physical-safety features — user blocks and job reports.
 -- Additive only: no existing flow changes.
 
@@ -4830,8 +4993,9 @@ begin
 end;
 $$;
 
-
--- ===== Fase A: trust/verification (20261214000100) =====
+-- ============================================================================
+-- 20261214000100_trust.sql
+-- ============================================================================
 -- Fase A: trust/verification scaffold. Additive and OFF by default, so the
 -- existing flow is unchanged until flags are enabled. No raw KYC documents are
 -- stored here — only status/reference from an external provider.
@@ -5043,8 +5207,9 @@ begin
 end;
 $$;
 
-
--- ===== Fase C: eKYC (20261215000100) =====
+-- ============================================================================
+-- 20261215000100_ekyc.sql
+-- ============================================================================
 -- Fase C: eKYC integration scaffold. The app only stores verification status
 -- and the provider reference; documents stay with the vendor. A mock mode lets
 -- the full flow run end-to-end without a vendor contract.
@@ -5112,8 +5277,9 @@ $$;
 revoke all on function public.internal_set_identity(uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.internal_set_identity(uuid, text, text, text) to service_role;
 
-
--- ===== Fase 1: profile PII column grants (20261216000100) =====
+-- ============================================================================
+-- 20261216000100_profile_pii.sql
+-- ============================================================================
 -- Fase 1: restrict profile columns exposed to authenticated users.
 -- Sensitive verification/bank columns stay readable only by service_role.
 
@@ -5134,3 +5300,116 @@ grant select (
 ) on public.user_profiles to authenticated;
 
 grant select, insert, update, delete on public.user_profiles to service_role;
+
+-- ============================================================================
+-- 20261217000100_ops_hardening.sql
+-- ============================================================================
+-- Fase 3 (ops/keamanan): tutup celah sisa audit.
+-- 1) `_setting_bool`/`_setting_int` jangan anon-callable (internal saja).
+-- 2) Bucket `proofs` hanya menerima gambar (selaras dengan app).
+-- 3) Batalkan pembayaran pending yang kedaluwarsa lewat cron.
+
+-- 1) Internal setting helpers: cabut akses publik/anon.
+revoke all on function public._setting_bool(text, boolean) from public, anon;
+revoke all on function public._setting_int(text, bigint) from public, anon;
+grant execute on function public._setting_bool(text, boolean) to authenticated;
+grant execute on function public._setting_int(text, bigint) to authenticated;
+
+-- 2) proofs: persempit mime allow-list ke gambar.
+do $$
+begin
+  if exists (select 1 from information_schema.schemata where schema_name = 'storage') then
+    update storage.buckets
+    set allowed_mime_types = array['image/jpeg','image/png','image/webp']
+    where id = 'proofs';
+  end if;
+end;
+$$;
+
+-- 3) Auto-expire pembayaran pending yang lewat batas waktu.
+create or replace function public.expire_stale_payments()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_rec record;
+  v_count integer := 0;
+begin
+  for v_rec in
+    select order_id from public.payments
+    where status = 'pending' and expires_at < now()
+    for update skip locked
+  loop
+    perform public.internal_mark_payment_failed(
+      v_rec.order_id,
+      'expire',
+      jsonb_build_object('source', 'cron')
+    );
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end;
+$$;
+
+revoke all on function public.expire_stale_payments() from public, anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('jj-expire-payments', '*/5 * * * *', 'select public.expire_stale_payments();');
+  end if;
+end;
+$$;
+
+-- Siapsuruh v3.0 reference seed.
+-- No demo accounts are inserted here: create users through Supabase Auth so
+-- the on_auth_user_created trigger can provision their profile and account.
+
+insert into public.job_categories (slug, label, mode_hint, price_floor_idr) values
+  ('angkut-barang', 'Angkat Barang', 'offline', 20000),
+  ('antri-belanja', 'Antri & Belanja', 'offline', 15000),
+  ('desain', 'Desain', 'online', 30000),
+  ('kebersihan', 'Kebersihan', 'offline', 20000),
+  ('perbaikan', 'Perbaikan', 'offline', 25000),
+  ('kurir', 'Kurir', 'offline', 15000),
+  ('lainnya', 'Lainnya', 'both', 15000)
+on conflict (slug) do update
+set label = excluded.label,
+    mode_hint = excluded.mode_hint,
+    price_floor_idr = excluded.price_floor_idr;
+
+insert into public.app_settings (key, value) values
+  ('platform_fee_pct', '0'::jsonb),
+  ('topup_daily_cap_idr', '500000'::jsonb),
+  ('checkin_radius_m', '150'::jsonb),
+  ('checkin_max_accuracy_m', '100'::jsonb),
+  ('kill_claims', 'false'::jsonb),
+  ('kill_withdraw', 'false'::jsonb),
+  ('kill_ai', 'false'::jsonb),
+  ('point_value_idr', '10'::jsonb),
+  ('min_redeem_points', '500'::jsonb),
+  ('auto_release_hours', '24'::jsonb),
+  ('min_withdrawal_idr', '25000'::jsonb),
+  ('max_active_jobs_per_solver', '2'::jsonb)
+on conflict (key) do update
+set value = excluded.value,
+    updated_at = now();
+
+-- Promote an existing account to admin after it has signed up:
+-- insert into public.admin_roles (user_id, role)
+-- select id, 'admin' from auth.users where email = 'admin@example.com'
+-- on conflict (user_id) do update set role = excluded.role;
+
+commit;
+
+-- ============================================================================
+-- Bootstrap admin (jalankan terpisah SETELAH akun admin mendaftar lewat app):
+--
+-- insert into public.admin_roles (user_id, role)
+-- select id, 'admin' from auth.users where email = 'admin@example.com'
+-- on conflict (user_id) do update set role = excluded.role;
+--
+-- MFA aal2 tetap harus didaftarkan dari Dashboard > Authentication > Users.
+-- ============================================================================

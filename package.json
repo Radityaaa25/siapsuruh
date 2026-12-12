@@ -3,6 +3,9 @@
   "version": "3.1.0",
   "private": true,
   "packageManager": "pnpm@12.15.0",
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
     "dev": "turbo dev",
     "dev:landing": "pnpm --filter @siapsuruh/landing dev",
@@ -15,6 +18,7 @@
     "format": "biome format --write .",
     "typecheck": "turbo typecheck",
     "test:sql": "node scripts/sql-smoke.mjs",
+    "db:bundle": "node scripts/build-supabase-bundle.mjs",
     "db:start": "supabase start",
     "db:reset": "supabase db reset",
     "db:push": "supabase db push"

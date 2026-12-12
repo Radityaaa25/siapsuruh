@@ -1,10 +1,11 @@
 import { Badge, Button, Icon, Logo } from "@siapsuruh/ui";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { appUrl } from "@/lib/url";
 
 export const metadata: Metadata = { title: "Kebijakan Privasi" };
 
-const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+const APP_URL = appUrl();
 
 export default function PrivasiPage() {
   return (

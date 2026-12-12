@@ -22,7 +22,7 @@ Monorepo berbasis **pnpm workspace + Turborepo**. Aplikasi utama (Next.js 16) me
 | ----------------------- | ---------------------------------------------------------------------------- |
 | `apps/web`              | Aplikasi utama (Next.js 16, App Router) — feed, tugas, chat, dompet, profil. |
 | `apps/landing`          | Situs statis (landing, legal, waitlist), tanpa Supabase.                     |
-| `apps/admin`            | Portal admin (Supabase public key saja).                                     |
+| `apps/admin`            | Portal admin — auth + MFA (aal2). Dipisah dari landing, `noindex`.           |
 | `packages/db`           | Skema, query, command, dan tipe Supabase (`@siapsuruh/db`).                  |
 | `packages/ui`           | Komponen + style bersama (`@siapsuruh/ui`).                                  |
 | `packages/ai`           | Pipeline AI (analisis deskripsi).                                            |
@@ -51,7 +51,7 @@ pnpm dev:web        # http://localhost:3000
 # pnpm dev:admin    # portal admin
 ```
 
-Tanpa env Supabase, `apps/web` berjalan dalam **mode demo** (state lokal, tanpa backend).
+Tanpa env Supabase, `apps/web` berjalan dalam **mode demo** (state lokal, tanpa backend). Mode situs diatur lewat `APP_MODE`: `demo` = pembayaran Midtrans sandbox + eKYC mock; `production` = fail closed (menolak endpoint mock/webhook tanpa secret).
 
 ## Variabel lingkungan
 
@@ -59,8 +59,9 @@ Lihat `apps/web/.env.example`. Ringkas:
 
 - **Browser (publik):** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_MIDTRANS_CLIENT_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`.
 - **Server-only (rahasia):** `SUPABASE_SECRET_KEY`, `GROQ_API_KEY`, `MIDTRANS_SERVER_KEY`, `TURNSTILE_SECRET_KEY`, `VAPID_PRIVATE_KEY`, `IDENTITY_API_KEY`, `IDENTITY_WEBHOOK_SECRET`.
-- **eKYC (Fase C):** `IDENTITY_MODE` (`mock` default), `IDENTITY_PROVIDER`, `IDENTITY_API_URL`, `IDENTITY_API_KEY`, `IDENTITY_WEBHOOK_SECRET`. Mode `mock` menjalankan alur verifikasi end-to-end tanpa vendor.
-- **Opsional:** `UPSTASH_REDIS_REST_*`, `SENTRY_AUTH_TOKEN`.
+- **Mode & pembayaran:** `APP_MODE` (`demo` default / `production`), `MIDTRANS_ENV` (`sandbox`/`production`).
+- **eKYC:** `IDENTITY_MODE` (`mock` default), `IDENTITY_PROVIDER`, `IDENTITY_API_URL`, `IDENTITY_API_KEY`, `IDENTITY_WEBHOOK_SECRET`. Mode `mock` menjalankan alur verifikasi end-to-end tanpa vendor.
+- **Opsional:** `UPSTASH_REDIS_REST_*` (rate limit lintas-instance).
 
 > Jangan pernah menaruh variable server-only di prefix `NEXT_PUBLIC_`.
 
@@ -76,8 +77,7 @@ pnpm db:reset               # reset + migrasi + seed (lokal)
 psql "<conn>" -f supabase/seed.sql
 ```
 
-- `supabase/manual/siapsuruh_apply.sql` — skrip apply lengkap (untuk SQL Editor).
-- `supabase/manual/patch_20261211.sql` — patch gabungan fitur terbaru (negotiating visibility, chat, proof upload, limit kredit, nama file bukti).
+- `supabase/manual/siapsuruh_apply.sql` — skrip apply lengkap untuk SQL Editor, di-_generate_ dari semua migrasi + seed. Regenerate dengan `pnpm db:bundle` (jangan diedit tangan).
 
 ## Perintah berguna
 

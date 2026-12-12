@@ -9,7 +9,7 @@ const STATUSES = new Set(["verified", "rejected", "expired", "pending"]);
 const MAX_BODY = 16 * 1024;
 
 export async function POST(request: Request) {
-  const limited = guard(request, "identity-webhook", 120, 60_000);
+  const limited = await guard(request, "identity-webhook", 120, 60_000);
   if (limited) return limited;
 
   const raw = await request.text();

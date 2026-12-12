@@ -1,13 +1,14 @@
 import { analyzeTask } from "@siapsuruh/ai";
 import { AnalyzeInput } from "@siapsuruh/validators";
 import { NextResponse } from "next/server";
+import { isProductionMode } from "@/lib/app-mode";
 import { guard, oversize } from "@/lib/http-guard";
 import { getServerSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const limited = guard(request, "analyze", 20, 60_000);
+  const limited = await guard(request, "analyze", 20, 60_000);
   if (limited) return limited;
   if (oversize(request, 16_000)) {
     return NextResponse.json({ error: "Teks terlalu panjang." }, { status: 413 });
@@ -21,6 +22,9 @@ export async function POST(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "Harus masuk untuk menganalisis tugas." }, { status: 401 });
     }
+  } else if (isProductionMode()) {
+    // Production tanpa Supabase = miskonfigurasi; jangan biarkan anon memakai AI.
+    return NextResponse.json({ error: "Analisis tidak tersedia." }, { status: 503 });
   }
 
   let body: unknown;

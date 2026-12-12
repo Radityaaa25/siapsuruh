@@ -16,7 +16,7 @@ const POLICY_VERSION = "2026-12-b";
 const MAX_BODY = 12 * 1024 * 1024;
 
 export async function POST(request: Request) {
-  const limited = guard(request, "publish", 10, 600_000);
+  const limited = await guard(request, "publish", 10, 600_000);
   if (limited) return limited;
 
   const parsedBody = await readJson<{

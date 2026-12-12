@@ -7,7 +7,7 @@ import { getServerSupabase } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  const limited = guard(request, "payment-status", 60, 60_000);
+  const limited = await guard(request, "payment-status", 60, 60_000);
   if (limited) return limited;
 
   const orderId = new URL(request.url).searchParams.get("orderId");

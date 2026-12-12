@@ -8,7 +8,7 @@ import { getServerSupabase } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const limited = guard(request, "identity-start", 10, 600_000);
+  const limited = await guard(request, "identity-start", 10, 600_000);
   if (limited) return limited;
 
   if (isProductionMode() && identityMode() === "mock") {
@@ -56,9 +56,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ sessionId, redirectUrl, mode: identityMode() });
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Gagal memulai verifikasi." },
-      { status: 502 },
-    );
+    console.error("[identity/start]", error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: "Gagal memulai verifikasi." }, { status: 502 });
   }
 }

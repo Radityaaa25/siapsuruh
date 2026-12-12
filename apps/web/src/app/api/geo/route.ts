@@ -103,7 +103,7 @@ async function queryNominatim(path: string, params: Record<string, string>) {
 }
 
 export async function GET(request: Request) {
-  const limited = guard(request, "geo", 60, 60_000);
+  const limited = await guard(request, "geo", 60, 60_000);
   if (limited) return limited;
 
   const url = new URL(request.url);
