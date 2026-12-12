@@ -129,33 +129,60 @@ export function LandingMotion() {
         );
       });
 
-      // Pinned scrollytelling: Cara kerja.
-      const how = root.querySelector<HTMLElement>(".lp-how");
-      const pin = root.querySelector<HTMLElement>(".lp-how-pin");
-      const panels = gsap.utils.toArray<HTMLElement>(".lp-how-panel");
-      if (how && pin && panels.length > 1) {
+      // Pinned scrollytelling: Cara kerja (desktop) / reveal bertumpuk (mobile).
+      const mm = gsap.matchMedia();
+      cleanups.push(() => mm.revert());
+
+      mm.add("(min-width: 900px)", () => {
+        const how = root.querySelector<HTMLElement>(".lp-how");
+        const pin = root.querySelector<HTMLElement>(".lp-how-pin");
+        const howTrack = root.querySelector<HTMLElement>(".lp-how-track");
+        const panels = Array.from(root.querySelectorAll<HTMLElement>(".lp-how-panel"));
+        if (!how || !pin || !howTrack || panels.length < 2) return;
+
         how.classList.add("is-pinned");
         const tl = gsap.timeline({
           scrollTrigger: {
             trigger: how,
             start: "top top",
             end: () => `+=${window.innerHeight * (panels.length - 1) * 1.1}`,
-            scrub: 0.6,
+            scrub: 0.35,
             pin,
             anticipatePin: 1,
+            invalidateOnRefresh: true,
           },
         });
         panels.forEach((panel, index) => {
           if (index === 0) return;
-          tl.fromTo(
+          const prev = panels[index - 1];
+          if (!prev) return;
+          const label = index - 1;
+          tl.to(prev, { scale: 0.97, autoAlpha: 0.55, duration: 1, ease: "none" }, label).fromTo(
             panel,
-            { autoAlpha: 0, yPercent: 6 },
-            { autoAlpha: 1, yPercent: 0, duration: 1 },
-            index - 1,
+            { y: () => howTrack.offsetHeight },
+            { y: 0, duration: 1, ease: "none" },
+            label,
           );
         });
-        tl.to({}, { duration: 0.6 });
-      }
+        tl.to({}, { duration: 0.45 });
+
+        return () => {
+          how.classList.remove("is-pinned");
+        };
+      });
+
+      mm.add("(max-width: 899px)", () => {
+        const panels = Array.from(root.querySelectorAll<HTMLElement>(".lp-how-panel"));
+        panels.forEach((panel) => {
+          gsap.from(panel, {
+            y: 24,
+            autoAlpha: 0,
+            duration: 0.6,
+            ease: "power3.out",
+            scrollTrigger: { trigger: panel, start: "top 88%", once: true },
+          });
+        });
+      });
 
       // Struk dana: Dibayar → Ditahan → Cair.
       const track = root.querySelector<HTMLElement>(".lp-receipt-track");

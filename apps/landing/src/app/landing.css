@@ -914,11 +914,15 @@
 .lp-how.is-pinned .lp-how-track {
   display: grid;
   gap: 0;
+  overflow: hidden;
+  border-radius: 24px;
 }
 
 .lp-how.is-pinned .lp-how-panel {
   grid-area: 1 / 1;
   min-height: 320px;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
 }
 
 /* ---------- Jasa cards ---------- */
@@ -1896,6 +1900,10 @@
     right: -6px;
     width: 150px;
   }
+
+  .lp-how-hint {
+    display: none;
+  }
 }
 
 @media (max-width: 719px) {
@@ -2027,9 +2035,12 @@
 
   .lp-how.is-pinned .lp-how-panel {
     grid-area: auto;
+    will-change: auto;
   }
 
   .lp-how.is-pinned .lp-how-track {
     gap: 18px;
+    overflow: visible;
+    border-radius: 0;
   }
 }
