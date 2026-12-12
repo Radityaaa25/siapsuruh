@@ -71,6 +71,8 @@ const NOTIF_ICON: Record<string, string> = {
   offer_rejected: "x",
   dispute_opened: "gavel",
   dispute_resolved: "gavel",
+  job_review_approved: "check-circle",
+  job_review_rejected: "x",
 };
 
 const NOTIF_TITLE: Record<string, string> = {
@@ -83,6 +85,8 @@ const NOTIF_TITLE: Record<string, string> = {
   offer_rejected: "Tawaranmu ditolak",
   dispute_opened: "Sengketa dibuka",
   dispute_resolved: "Sengketa diselesaikan",
+  job_review_approved: "Tugas disetujui admin",
+  job_review_rejected: "Tugas ditolak admin",
 };
 
 function num(value: number | string | null | undefined): number {
@@ -334,10 +338,18 @@ function mapNotification(row: NotificationRow): Notification {
         : typeof payload.escrow_idr === "number" || typeof payload.escrow_idr === "string"
           ? num(payload.escrow_idr as number | string)
           : 0;
+  const reviewNote =
+    row.kind === "job_review_approved"
+      ? "Disetujui admin"
+      : row.kind === "job_review_rejected"
+        ? "Ditolak admin"
+        : null;
   const body =
     amount > 0
       ? `${title} · ${new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(amount)}`
-      : title;
+      : reviewNote
+        ? `${title} · ${reviewNote}`
+        : title;
   const isOffer = row.kind.startsWith("offer");
   return {
     id: row.id,
@@ -349,7 +361,11 @@ function mapNotification(row: NotificationRow): Notification {
       ? "success"
       : row.kind.includes("dispute")
         ? "warning"
-        : "info",
+        : row.kind.includes("review_approved")
+          ? "success"
+          : row.kind.includes("review_rejected")
+            ? "danger"
+            : "info",
     read: row.read_at !== null,
     href: jobId ? `/tugas/${jobId}${isOffer ? "/chat" : ""}` : undefined,
   };
