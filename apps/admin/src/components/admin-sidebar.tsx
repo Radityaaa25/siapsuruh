@@ -1,34 +1,55 @@
+"use client";
+
 import { Icon } from "@siapsuruh/ui";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 const futureSections = [
   { label: "Review", icon: "edit-note" },
   { label: "Laporan", icon: "bar-chart" },
-  { label: "Sengketa", icon: "gavel" },
+  { label: "Sengketa", icon: "gavel", href: "/disputes" },
   { label: "Pengguna", icon: "users" },
   { label: "Audit", icon: "history" },
   { label: "Pengaturan", icon: "power" },
 ] as const;
 
 function NavigationItems() {
+  const pathname = usePathname();
+
   return (
     <>
-      <Link className="nav-link is-active" href="/" aria-current="page">
+      <Link
+        className={`nav-link${pathname === "/" ? " is-active" : ""}`}
+        href="/"
+        aria-current={pathname === "/" ? "page" : undefined}
+      >
         <Icon name="shield" />
         <span>Ikhtisar</span>
       </Link>
-      {futureSections.map((section) => (
-        <span
-          className="nav-link"
-          key={section.label}
-          aria-disabled="true"
-          title="Belum tersedia"
-          style={{ cursor: "not-allowed", opacity: 0.55 }}
-        >
-          <Icon name={section.icon} />
-          <span>{section.label}</span>
-        </span>
-      ))}
+      {futureSections.map((section) =>
+        "href" in section ? (
+          <Link
+            className={`nav-link${pathname === section.href ? " is-active" : ""}`}
+            href={section.href}
+            key={section.label}
+            aria-current={pathname === section.href ? "page" : undefined}
+          >
+            <Icon name={section.icon} />
+            <span>{section.label}</span>
+          </Link>
+        ) : (
+          <span
+            className="nav-link"
+            key={section.label}
+            aria-disabled="true"
+            title="Belum tersedia"
+            style={{ cursor: "not-allowed", opacity: 0.55 }}
+          >
+            <Icon name={section.icon} />
+            <span>{section.label}</span>
+          </span>
+        ),
+      )}
     </>
   );
 }

@@ -1,6 +1,6 @@
 "use server";
 
-import { AdminReviewJobInput } from "@siapsuruh/validators";
+import { AdminResolveDisputeInput, AdminReviewJobInput } from "@siapsuruh/validators";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminSession } from "@/lib/auth/require-admin";
@@ -78,4 +78,70 @@ export async function reviewJobAction(
 
   revalidatePath("/");
   redirect(`/?review=${parsed.data.approve ? "approved" : "rejected"}`);
+}
+
+export type AdminDisputeActionState = {
+  error: boolean;
+  message: string | null;
+};
+
+export async function resolveDisputeAction(
+  _previousState: AdminDisputeActionState,
+  formData: FormData,
+): Promise<AdminDisputeActionState> {
+  await requireAdminSession();
+
+  const resolution = formData.get("resolution");
+  const shareValue = formData.get("solverSharePct");
+  const parsed = AdminResolveDisputeInput.safeParse({
+    disputeId: formData.get("disputeId"),
+    resolution,
+    solverSharePct:
+      typeof shareValue === "string" && shareValue.trim() !== "" ? Number(shareValue) : null,
+    confirmed: formData.get("confirmed") === "yes",
+  });
+
+  if (!parsed.success) {
+    return {
+      error: true,
+      message: parsed.error.issues[0]?.message ?? "Masukan penyelesaian sengketa tidak valid.",
+    };
+  }
+
+  const supabase = await getAdminServerSupabase();
+  if (!supabase) return { error: true, message: "Konfigurasi Supabase admin belum tersedia." };
+
+  const { data: status, error } = await supabase.rpc("resolve_dispute", {
+    p_dispute_id: parsed.data.disputeId,
+    p_resolution: parsed.data.resolution,
+    p_solver_share_pct: parsed.data.solverSharePct,
+  });
+
+  if (error) {
+    if (error.message.includes("JJ404 DISPUTE_NOT_FOUND")) {
+      return { error: true, message: "Sengketa tidak ditemukan." };
+    }
+    if (error.message.includes("JJ409 DISPUTE_ALREADY_RESOLVED")) {
+      return { error: true, message: "Sengketa sudah diselesaikan. Muat ulang antrean." };
+    }
+    if (error.message.includes("JJ409 ESCROW_MISMATCH")) {
+      return {
+        error: true,
+        message:
+          "Saldo escrow tidak sesuai. Keputusan tidak diterapkan; periksa transaksi terkait.",
+      };
+    }
+    if (error.message.includes("JJ400 INVALID_SPLIT")) {
+      return { error: true, message: "Persentase pembagian harus antara 0 dan 100." };
+    }
+    return { error: true, message: `Penyelesaian sengketa gagal: ${error.message}` };
+  }
+
+  const expectedStatus = parsed.data.resolution === "refund" ? "cancelled" : "completed";
+  if (status !== expectedStatus) {
+    return { error: true, message: "Status tugas tidak sesuai hasil penyelesaian sengketa." };
+  }
+
+  revalidatePath("/disputes");
+  redirect(`/disputes?resolved=${parsed.data.resolution}`);
 }

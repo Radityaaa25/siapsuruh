@@ -39,6 +39,9 @@ create or replace function st_geohash(text, integer) returns text language sql i
 
 create table storage.buckets (id text primary key, name text not null, public boolean not null default false, file_size_limit bigint, allowed_mime_types text[]);
 create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text, owner uuid, metadata jsonb, created_at timestamptz not null default now());
+alter table storage.objects enable row level security;
+grant usage on schema storage to authenticated;
+grant select on storage.objects to authenticated;
 create or replace function storage.foldername(text) returns text[] language sql immutable as $$ select string_to_array($1, '/') $$;
 
 create table realtime.messages (id uuid primary key default gen_random_uuid(), topic text, event text, payload jsonb, private boolean not null default false, inserted_at timestamptz not null default now());
@@ -135,6 +138,17 @@ async function addProof(jobId, solverId) {
     "insert into public.job_proofs (job_id, uploader_id, kind, storage_path) values ($1, $2, 'photo', $3)",
     [jobId, solverId, `${jobId}/proof.jpg`],
   );
+}
+async function createDisputedJob(requester, solver, title, price, reason) {
+  const jobId = await createJob(requester, title, price);
+  await setActor(solver);
+  await one("select * from public.claim_job($1)", [jobId]);
+  await one("select public.start_job($1, $2, $3, $4) as s", [jobId, -6.9, 107.6, 10]);
+  await addProof(jobId, solver);
+  await one("select public.submit_job($1, null) as s", [jobId]);
+  await setActor(requester);
+  const dispute = await one("select public.open_dispute($1, $2) as id", [jobId, reason]);
+  return { jobId, disputeId: dispute.id };
 }
 
 async function main() {
@@ -273,6 +287,70 @@ async function main() {
     job3,
     "hasil tidak sesuai",
   ]);
+  await q("insert into storage.objects (bucket_id, name, owner) values ('proofs', $1, $2)", [
+    `${job3}/proof.jpg`,
+    solver,
+  ]);
+  assert(
+    "aal1 admin cannot read open disputes",
+    await asAuthenticated(
+      admin,
+      "aal1",
+      "select count(*)::int as n from public.disputes where id = $1",
+      [dispute.id],
+    ).then((r) => r.n),
+    0,
+  );
+  assert(
+    "aal2 admin can read open disputes",
+    await asAuthenticated(
+      admin,
+      "aal2",
+      "select count(*)::int as n from public.disputes where id = $1",
+      [dispute.id],
+    ).then((r) => r.n),
+    1,
+  );
+  assert(
+    "aal1 admin cannot read dispute proofs",
+    await asAuthenticated(
+      admin,
+      "aal1",
+      "select count(*)::int as n from public.job_proofs where job_id = $1",
+      [job3],
+    ).then((r) => r.n),
+    0,
+  );
+  assert(
+    "aal2 admin can read dispute proofs",
+    await asAuthenticated(
+      admin,
+      "aal2",
+      "select count(*)::int as n from public.job_proofs where job_id = $1",
+      [job3],
+    ).then((r) => r.n),
+    2,
+  );
+  assert(
+    "aal1 admin cannot read proof files",
+    await asAuthenticated(
+      admin,
+      "aal1",
+      "select count(*)::int as n from storage.objects where bucket_id = 'proofs' and name = $1",
+      [`${job3}/proof.jpg`],
+    ).then((r) => r.n),
+    0,
+  );
+  assert(
+    "aal2 admin can read proof files",
+    await asAuthenticated(
+      admin,
+      "aal2",
+      "select count(*)::int as n from storage.objects where bucket_id = 'proofs' and name = $1",
+      [`${job3}/proof.jpg`],
+    ).then((r) => r.n),
+    1,
+  );
   await setActor(admin, "aal1");
   let denied = false;
   try {
@@ -559,6 +637,52 @@ async function main() {
   }
   assert("anon denied job select", anonDenied, true);
   await q("reset role");
+
+  const releaseCase = await createDisputedJob(
+    requester,
+    solver,
+    "Sengketa lepas escrow",
+    10000,
+    "hasil sesuai",
+  );
+  await setActor(admin, "aal2");
+  assert(
+    "admin resolve release",
+    await one("select public.resolve_dispute($1, 'release', null) as s", [
+      releaseCase.disputeId,
+    ]).then((r) => r.s),
+    "completed",
+  );
+  assert(
+    "release dispute job status",
+    await one("select status from public.micro_jobs where id = $1", [releaseCase.jobId]).then(
+      (r) => r.status,
+    ),
+    "completed",
+  );
+
+  const refundCase = await createDisputedJob(
+    requester,
+    solver,
+    "Sengketa refund escrow",
+    10000,
+    "hasil tidak sesuai",
+  );
+  await setActor(admin, "aal2");
+  assert(
+    "admin resolve refund",
+    await one("select public.resolve_dispute($1, 'refund', null) as s", [
+      refundCase.disputeId,
+    ]).then((r) => r.s),
+    "cancelled",
+  );
+  assert(
+    "refund dispute job status",
+    await one("select status from public.micro_jobs where id = $1", [refundCase.jobId]).then(
+      (r) => r.status,
+    ),
+    "cancelled",
+  );
 
   // --- Fase 3: two-location jobs and per-stop destination proof
   const routeReq = await createUser("route@example.com", "Rute Requester");
