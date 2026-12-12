@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 type Item = { label: string; href: string };
 
-export function NavMenu({ links, loginHref }: { links: Item[]; loginHref: string }) {
+export function NavMenu({ links }: { links: Item[] }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -47,9 +47,6 @@ export function NavMenu({ links, loginHref }: { links: Item[]; loginHref: string
             {link.label}
           </a>
         ))}
-        <a href={loginHref} onClick={() => setOpen(false)}>
-          Masuk
-        </a>
       </div>
     </div>
   );

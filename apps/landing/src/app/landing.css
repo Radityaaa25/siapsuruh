@@ -148,16 +148,6 @@
   gap: 14px;
 }
 
-.lp-nav-login {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--lp-ink);
-}
-
-.lp-nav-login:hover {
-  color: var(--lp-blue);
-}
-
 .lp-nav .btn--primary {
   background: var(--lp-ink);
   color: #fff;
@@ -257,11 +247,6 @@
 
 .lp-nav-panel a:hover {
   background: var(--lp-soft);
-}
-
-.lp-nav-panel .lp-nav-panel-cta {
-  margin-top: 6px;
-  min-height: 46px;
 }
 
 @keyframes lp-menu-in {
@@ -1915,10 +1900,6 @@
   .lp-nav-inner {
     height: 58px;
     padding: 0 10px 0 14px;
-  }
-
-  .lp-nav-login {
-    display: none;
   }
 
   .lp-nav .btn--sm {

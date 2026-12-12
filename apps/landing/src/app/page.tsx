@@ -75,15 +75,10 @@ export default function LandingPage() {
             ))}
           </nav>
           <div className="lp-nav-actions">
-            <a className="lp-nav-login" href={app("/masuk")}>
-              Masuk
-            </a>
             <Button asChild size="sm">
-              <a href={app("/tugas/baru")}>
-                <span className="btn-label">Mulai posting</span> <PlaneIcon />
-              </a>
+              <a href={app("/masuk")}>Masuk</a>
             </Button>
-            <NavMenu links={navLinks} loginHref={app("/masuk")} />
+            <NavMenu links={navLinks} />
           </div>
         </div>
       </header>
