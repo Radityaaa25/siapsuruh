@@ -8,8 +8,10 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDemo } from "@/components/demo-provider";
 import { LocationPicker } from "@/components/location-picker";
+import { Turnstile } from "@/components/turnstile";
 import { formatRupiah } from "@/lib/demo-data";
 import { CATEGORY_ICONS, CATEGORY_LABELS } from "@/lib/job-meta";
+import { getTurnstileSiteKey } from "@/lib/supabase/config";
 import { useUserLocation } from "@/lib/use-user-location";
 
 async function photoToDataUrl(file: File) {
@@ -37,6 +39,8 @@ export function PostingClient() {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [rejected, setRejected] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const turnstileKey = getTurnstileSiteKey();
   const router = useRouter();
   const photos = state.draft.photos ?? [];
   const paymentMethod = state.draft.paymentMethod ?? "escrow";
@@ -82,10 +86,14 @@ export function PostingClient() {
       toast.error("Ceritakan minimal satu kalimat agar AI bisa membantu.");
       return;
     }
+    if (turnstileKey && !captchaToken) {
+      toast.error("Selesaikan verifikasi anti-bot dulu.");
+      return;
+    }
     setLoading(true);
     setRejected(null);
     setDraftText(text);
-    const preview = await analyze(text, category ?? undefined);
+    const preview = await analyze(text, category ?? undefined, captchaToken ?? undefined);
     setLoading(false);
     if (!preview) {
       toast.error("Analisis gagal. Coba lagi sebentar.");
@@ -340,6 +348,12 @@ export function PostingClient() {
           <div className="notice notice--danger">
             <Icon name="warning" />
             <span>{rejected}</span>
+          </div>
+        ) : null}
+
+        {turnstileKey ? (
+          <div className="mb-12">
+            <Turnstile siteKey={turnstileKey} onToken={setCaptchaToken} />
           </div>
         ) : null}
 

@@ -85,7 +85,11 @@ type DemoContextValue = {
   feedHasMore: boolean;
   refresh: () => void;
   loadMoreFeed: () => Promise<void>;
-  analyze: (text: string, category?: JobCategory) => Promise<AiPreview | null>;
+  analyze: (
+    text: string,
+    category?: JobCategory,
+    captchaToken?: string,
+  ) => Promise<AiPreview | null>;
   setDraftText: (text: string) => void;
   setDraftPhotos: (photos: string[]) => void;
   setDraftPayment: (method: PaymentMethod) => void;
@@ -414,38 +418,41 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const analyze = useCallback(async (text: string, category?: JobCategory) => {
-    setState((prev) => ({
-      ...prev,
-      draft: { ...prev.draft, text, category, loading: true, error: undefined },
-    }));
-    try {
-      const response = await fetch("/api/ai/analyze", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text, category }),
-      });
-      const data = (await response.json()) as { preview?: AiPreview; error?: string };
-      if (!response.ok || !data.preview) throw new Error(data.error ?? "Analisis gagal.");
+  const analyze = useCallback(
+    async (text: string, category?: JobCategory, captchaToken?: string) => {
       setState((prev) => ({
         ...prev,
-        draft: { ...prev.draft, text, category, preview: data.preview ?? null, loading: false },
+        draft: { ...prev.draft, text, category, loading: true, error: undefined },
       }));
-      return data.preview;
-    } catch (error) {
-      setState((prev) => ({
-        ...prev,
-        draft: {
-          ...prev.draft,
-          text,
-          category,
-          loading: false,
-          error: error instanceof Error ? error.message : "Analisis gagal.",
-        },
-      }));
-      return null;
-    }
-  }, []);
+      try {
+        const response = await fetch("/api/ai/analyze", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text, category, captchaToken }),
+        });
+        const data = (await response.json()) as { preview?: AiPreview; error?: string };
+        if (!response.ok || !data.preview) throw new Error(data.error ?? "Analisis gagal.");
+        setState((prev) => ({
+          ...prev,
+          draft: { ...prev.draft, text, category, preview: data.preview ?? null, loading: false },
+        }));
+        return data.preview;
+      } catch (error) {
+        setState((prev) => ({
+          ...prev,
+          draft: {
+            ...prev.draft,
+            text,
+            category,
+            loading: false,
+            error: error instanceof Error ? error.message : "Analisis gagal.",
+          },
+        }));
+        return null;
+      }
+    },
+    [],
+  );
 
   const setDraftText = useCallback((text: string) => {
     setState((prev) => ({ ...prev, draft: { ...prev.draft, text } }));

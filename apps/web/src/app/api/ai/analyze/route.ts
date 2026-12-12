@@ -2,8 +2,9 @@ import { analyzeTask } from "@siapsuruh/ai";
 import { AnalyzeInput } from "@siapsuruh/validators";
 import { NextResponse } from "next/server";
 import { isProductionMode } from "@/lib/app-mode";
-import { guard, oversize } from "@/lib/http-guard";
+import { clientIp, guard, oversize } from "@/lib/http-guard";
 import { getServerSupabase } from "@/lib/supabase/server";
+import { verifyTurnstile } from "@/lib/turnstile-server";
 
 export const runtime = "nodejs";
 
@@ -32,6 +33,17 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Body harus berupa JSON." }, { status: 400 });
+  }
+
+  const captchaOk = await verifyTurnstile(
+    (body as { captchaToken?: string }).captchaToken,
+    clientIp(request),
+  );
+  if (!captchaOk) {
+    return NextResponse.json(
+      { error: "Verifikasi anti-bot gagal. Muat ulang halaman lalu coba lagi." },
+      { status: 403 },
+    );
   }
 
   const parsed = AnalyzeInput.safeParse(body);
