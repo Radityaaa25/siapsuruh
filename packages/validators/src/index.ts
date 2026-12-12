@@ -187,6 +187,39 @@ export const AdminReviewCursor = z.object({
   id: z.string().uuid(),
 });
 export type AdminReviewCursor = z.infer<typeof AdminReviewCursor>;
+export const AdminDisputeId = z.string().uuid();
+
+export const AdminResolveDisputeInput = z
+  .object({
+    disputeId: z.string().uuid(),
+    resolution: z.enum(["release", "refund", "split"]),
+    solverSharePct: z.number().int().min(0).max(100).nullable(),
+    confirmed: z.boolean(),
+  })
+  .superRefine((input, context) => {
+    if (input.resolution === "split" && input.solverSharePct === null) {
+      context.addIssue({
+        code: "custom",
+        message: "Persentase bagian pengerja wajib diisi untuk pembagian.",
+        path: ["solverSharePct"],
+      });
+    }
+    if (input.resolution !== "split" && input.solverSharePct !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "Persentase bagian hanya berlaku untuk pembagian.",
+        path: ["solverSharePct"],
+      });
+    }
+    if (!input.confirmed) {
+      context.addIssue({
+        code: "custom",
+        message: "Konfirmasi penyelesaian sengketa wajib dilakukan.",
+        path: ["confirmed"],
+      });
+    }
+  });
+export type AdminResolveDisputeInput = z.infer<typeof AdminResolveDisputeInput>;
 
 export const DisputeInput = z.object({
   jobId: z.string().min(1),

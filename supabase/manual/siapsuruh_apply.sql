@@ -5421,6 +5421,12 @@ $$;
 revoke all on function public.admin_review_job(uuid, boolean, text) from public, anon;
 grant execute on function public.admin_review_job(uuid, boolean, text) to authenticated;
 
+-- ===== Admin dispute queue (20261216000300) =====
+
+create index if not exists idx_disputes_open_cursor
+  on public.disputes (created_at desc, id desc)
+  where resolved_at is null;
+
 -- ============================================================================
 -- 20261217000100_ops_hardening.sql
 -- ============================================================================
