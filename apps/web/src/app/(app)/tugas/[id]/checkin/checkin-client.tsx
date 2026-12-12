@@ -3,10 +3,11 @@
 import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import { SosActions } from "@/components/safety-actions";
+import { CHECKIN_MAX_ACCURACY_M, CHECKIN_RADIUS_M, distanceToJob, formatDistance } from "@/lib/geo";
 import { JobPageLoading, useEnsureJob } from "@/lib/use-ensure-job";
 import { useUserLocation } from "@/lib/use-user-location";
 
@@ -14,10 +15,34 @@ export function CheckinClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const { checkIn } = useDemo();
-  const { requestGps } = useUserLocation();
+  const { requestGps, location, hydrated } = useUserLocation();
   const { job, loading: jobLoading } = useEnsureJob(id);
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [accuracy, setAccuracy] = useState<number | null>(null);
+
+  // Pakai lokasi aktif yang tersimpan sebagai perkiraan awal sebelum GPS presisi diambil.
+  useEffect(() => {
+    if (hydrated && location && !coords) {
+      setCoords({ lat: location.lat, lng: location.lng });
+    }
+  }, [hydrated, location, coords]);
+
+  async function locate() {
+    if (locating) return null;
+    setLocating(true);
+    const gps = await requestGps();
+    setLocating(false);
+    if (!gps.ok) {
+      toast.error(gps.error);
+      return null;
+    }
+    setCoords({ lat: gps.location.lat, lng: gps.location.lng });
+    setAccuracy(gps.accuracy);
+    return gps;
+  }
 
   if (!job && jobLoading) return <JobPageLoading />;
 
@@ -81,11 +106,25 @@ export function CheckinClient() {
   }
 
   async function submit() {
-    if (loading) return;
+    if (loading || !job) return;
     setLoading(true);
-    const gps = await requestGps();
-    if (!gps.ok) {
-      toast.error(gps.error);
+    const gps = await locate();
+    if (!gps) {
+      setLoading(false);
+      return;
+    }
+    const distance = distanceToJob({ lat: gps.location.lat, lng: gps.location.lng }, job);
+    if (gps.accuracy > CHECKIN_MAX_ACCURACY_M) {
+      toast.error(
+        `Akurasi GPS ± ${gps.accuracy} m terlalu rendah. Cari area terbuka lalu coba lagi.`,
+      );
+      setLoading(false);
+      return;
+    }
+    if (distance > CHECKIN_RADIUS_M) {
+      toast.error(
+        `Kamu masih ${formatDistance(distance)} dari lokasi tugas. Mendekatlah dalam radius ${CHECKIN_RADIUS_M} m.`,
+      );
       setLoading(false);
       return;
     }
@@ -99,6 +138,10 @@ export function CheckinClient() {
       setLoading(false);
     }
   }
+
+  const distance = coords ? distanceToJob(coords, job) : null;
+  const inRange = distance !== null && distance <= CHECKIN_RADIUS_M;
+  const accuracyOk = accuracy === null || accuracy <= CHECKIN_MAX_ACCURACY_M;
 
   return (
     <>
@@ -114,8 +157,8 @@ export function CheckinClient() {
             <div className="topbar-sub">Pastikan kamu berada di titik tugas</div>
           </div>
         </div>
-        <Badge variant="success" dot>
-          Siap
+        <Badge variant={inRange ? "success" : "warning"} dot>
+          {distance === null ? "Perlu lokasi" : inRange ? "Siap" : "Di luar radius"}
         </Badge>
       </div>
 
@@ -160,26 +203,50 @@ export function CheckinClient() {
               width: 52,
               height: 52,
               margin: 0,
-              background: "var(--success-container)",
-              color: "var(--success)",
+              background: inRange ? "var(--success-container)" : "var(--warning-container)",
+              color: inRange ? "var(--success)" : "var(--warning)",
             }}
           >
             <Icon name="my-location" />
           </span>
           <div className="grow">
             <div className="strong" style={{ fontSize: 15 }}>
-              Kamu 85 m dari lokasi
+              {distance === null
+                ? "Ambil lokasi untuk melihat jarak"
+                : `Kamu ${formatDistance(distance)} dari lokasi`}
             </div>
-            <div className="tiny">Akurasi GPS: ± 12 m (Baik)</div>
+            <div className="tiny">
+              {accuracy === null
+                ? "Akurasi GPS: menunggu pembacaan presisi"
+                : `Akurasi GPS: ± ${accuracy} m${accuracyOk ? " (Baik)" : " (Lemah)"}`}
+            </div>
           </div>
-          <Badge variant="success" icon="check-circle">
-            Dalam jangkauan
-          </Badge>
+          {distance === null ? (
+            <Button variant="outline" size="sm" onClick={locate} disabled={locating}>
+              <Icon name="my-location" /> {locating ? "Mencari…" : "Ambil lokasi"}
+            </Button>
+          ) : (
+            <Badge
+              variant={inRange ? "success" : "warning"}
+              icon={inRange ? "check-circle" : "warning"}
+            >
+              {inRange ? "Dalam jangkauan" : "Terlalu jauh"}
+            </Badge>
+          )}
         </div>
-        <div className="notice notice--success mt-12" style={{ fontSize: 12.5 }}>
-          <Icon name="check-circle" />
-          <span>Kamu berada dalam jangkauan check-in (maks 150 m).</span>
-        </div>
+        {distance !== null ? (
+          <div
+            className={`notice ${inRange ? "notice--success" : "notice--warning"} mt-12`}
+            style={{ fontSize: 12.5 }}
+          >
+            <Icon name={inRange ? "check-circle" : "warning"} />
+            <span>
+              {inRange
+                ? `Kamu berada dalam jangkauan check-in (maks ${CHECKIN_RADIUS_M} m).`
+                : `Mendekatlah dalam radius ${CHECKIN_RADIUS_M} m untuk check-in.`}
+            </span>
+          </div>
+        ) : null}
       </Card>
 
       <Card className="card--pad mb-16">
@@ -220,9 +287,10 @@ export function CheckinClient() {
                 variant="outline"
                 size="sm"
                 className="mt-8"
-                onClick={() => toast.info("Lokasi diperbarui.")}
+                onClick={locate}
+                disabled={locating}
               >
-                <Icon name="refresh" /> Perbarui lokasi
+                <Icon name="refresh" /> {locating ? "Memperbarui…" : "Perbarui lokasi"}
               </Button>
             </div>
           </div>
@@ -244,9 +312,10 @@ export function CheckinClient() {
                 variant="outline"
                 size="sm"
                 className="mt-8"
-                onClick={() => toast.info("Mencari sinyal GPS yang lebih baik…")}
+                onClick={locate}
+                disabled={locating}
               >
-                <Icon name="refresh" /> Coba lagi
+                <Icon name="refresh" /> {locating ? "Mencari…" : "Coba lagi"}
               </Button>
             </div>
           </div>
