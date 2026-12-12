@@ -30,6 +30,7 @@ export async function POST(request: Request) {
 
   const input = body as {
     jobId?: string;
+    stopId?: string;
     fileName?: string;
     contentType?: string;
     data?: string;
@@ -41,6 +42,9 @@ export async function POST(request: Request) {
       { error: "Format bukti tidak didukung (JPG/PNG/WebP)." },
       { status: 422 },
     );
+  }
+  if (input.stopId && !UUID_RE.test(input.stopId)) {
+    return NextResponse.json({ error: "Titik lokasi bukti tidak valid." }, { status: 422 });
   }
 
   const supabase = await getServerSupabase();
@@ -76,6 +80,21 @@ export async function POST(request: Request) {
     );
   }
 
+  if (input.stopId) {
+    const stop = await admin
+      .from("job_stops")
+      .select("id")
+      .eq("id", input.stopId)
+      .eq("job_id", input.jobId)
+      .maybeSingle<{ id: string }>();
+    if (stop.error || !stop.data) {
+      return NextResponse.json(
+        { error: "Titik lokasi bukan bagian dari tugas ini." },
+        { status: 422 },
+      );
+    }
+  }
+
   const buffer = Buffer.from(input.data, "base64");
   if (buffer.byteLength === 0 || buffer.byteLength > MAX_BYTES) {
     return NextResponse.json({ error: "Ukuran bukti melebihi 25 MB." }, { status: 413 });
@@ -95,6 +114,7 @@ export async function POST(request: Request) {
     kind: "photo",
     storage_path: path,
     file_name: (input.fileName ?? "").slice(0, 200) || null,
+    stop_id: input.stopId ?? null,
   });
   if (insert.error) {
     return NextResponse.json({ error: insert.error.message }, { status: 400 });

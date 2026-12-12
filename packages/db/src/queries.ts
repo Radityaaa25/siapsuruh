@@ -2,12 +2,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   AccountRow,
   JobRow,
+  JobStopRow,
   LedgerRow,
   MessageRow,
   NearbyJobRow,
   NotificationRow,
   OfferRow,
   ProfileRow,
+  ProofRow,
+  ReviewRow,
 } from "./types";
 
 function unwrap<T>(result: { data: T; error: { message: string } | null }): T {
@@ -16,7 +19,7 @@ function unwrap<T>(result: { data: T; error: { message: string } | null }): T {
 }
 
 const JOB_COLUMNS =
-  "id,requester_id,solver_id,title,raw_description,job_mode,category,area_label,price_idr,agreed_price_idr,reward_points_offer,ai_checklist,checklist_state,ai_meta,payment_method,commission_idr,status,created_at,submitted_at,completed_at";
+  "id,requester_id,solver_id,title,raw_description,job_mode,category,area_label,price_idr,agreed_price_idr,reward_points_offer,ai_checklist,checklist_state,ai_meta,payment_method,commission_idr,status,is_route,route_distance_m,created_at,submitted_at,completed_at";
 
 export async function getCurrentUserId(client: SupabaseClient): Promise<string | null> {
   const { data } = await client.auth.getUser();
@@ -27,7 +30,9 @@ export async function getProfile(client: SupabaseClient, userId: string) {
   return unwrap(
     await client
       .from("user_profiles")
-      .select("id,full_name,avatar_url,bio,avg_rating,rating_count,completed_jobs,level")
+      .select(
+        "id,full_name,avatar_url,bio,avg_rating,rating_count,completed_jobs,level,phone_verified_at,identity_status",
+      )
       .eq("id", userId)
       .maybeSingle<ProfileRow>(),
   );
@@ -64,6 +69,27 @@ export async function listNearbyOfflineJobs(client: SupabaseClient, lat: number,
       p_lat: lat,
       p_lng: lng,
       p_radius_m: 5000,
+      p_limit: 50,
+    }),
+  ) as NearbyJobRow[];
+}
+
+export type NearbyCursor = { distanceM: number; createdAt: string; id: string };
+
+export async function listNearbyOfflineJobsPage(
+  client: SupabaseClient,
+  lat: number,
+  lng: number,
+  cursor: NearbyCursor,
+) {
+  return unwrap(
+    await client.rpc("nearby_jobs", {
+      p_lat: lat,
+      p_lng: lng,
+      p_radius_m: 5000,
+      p_cursor_distance_m: cursor.distanceM,
+      p_cursor_created_at: cursor.createdAt,
+      p_cursor_id: cursor.id,
       p_limit: 50,
     }),
   ) as NearbyJobRow[];
@@ -106,7 +132,9 @@ export async function listProfiles(client: SupabaseClient, ids: string[]) {
     unwrap(
       await client
         .from("user_profiles")
-        .select("id,full_name,avatar_url,bio,avg_rating,rating_count,completed_jobs,level")
+        .select(
+          "id,full_name,avatar_url,bio,avg_rating,rating_count,completed_jobs,level,phone_verified_at,identity_status",
+        )
         .in("id", unique)
         .returns<ProfileRow[]>(),
     ) ?? []
@@ -165,7 +193,7 @@ export async function listMessages(client: SupabaseClient, jobIds: string[]) {
     unwrap(
       await client
         .from("job_messages")
-        .select("id,job_id,sender_id,body,created_at")
+        .select("id,job_id,sender_id,body,image_path,created_at")
         .in("job_id", jobIds)
         .order("created_at", { ascending: true })
         .limit(500)
@@ -175,17 +203,49 @@ export async function listMessages(client: SupabaseClient, jobIds: string[]) {
 }
 
 export async function listProofs(client: SupabaseClient, jobIds: string[]) {
-  if (jobIds.length === 0)
-    return [] as { job_id: string; storage_path: string; file_name: string | null }[];
+  if (jobIds.length === 0) return [] as ProofRow[];
   return (
     unwrap(
       await client
         .from("job_proofs")
-        .select("job_id,storage_path,file_name")
+        .select("job_id,storage_path,file_name,stop_id")
         .in("job_id", jobIds)
         .order("created_at", { ascending: true })
         .limit(200)
-        .returns<{ job_id: string; storage_path: string; file_name: string | null }[]>(),
+        .returns<ProofRow[]>(),
+    ) ?? []
+  );
+}
+
+export async function listJobStops(client: SupabaseClient, jobIds: string[]) {
+  if (jobIds.length === 0) return [] as JobStopRow[];
+  return unwrap(
+    await client.rpc("job_stops_for", { p_job_ids: [...new Set(jobIds)] }),
+  ) as JobStopRow[];
+}
+
+export async function listBlockedUserIds(client: SupabaseClient, userId: string) {
+  const rows =
+    unwrap(
+      await client
+        .from("user_blocks")
+        .select("blocked_id")
+        .eq("blocker_id", userId)
+        .returns<{ blocked_id: string }[]>(),
+    ) ?? [];
+  return rows.map((row) => row.blocked_id);
+}
+
+export async function listReviewsFor(client: SupabaseClient, userId: string) {
+  return (
+    unwrap(
+      await client
+        .from("job_reviews")
+        .select("id,job_id,reviewer_id,rating,comment,created_at")
+        .eq("reviewee_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(20)
+        .returns<ReviewRow[]>(),
     ) ?? []
   );
 }

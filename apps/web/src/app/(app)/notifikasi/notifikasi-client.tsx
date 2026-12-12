@@ -4,7 +4,7 @@ import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
 import type { Notification } from "@/lib/types";
 
 const TONE_STYLE: Record<Notification["tone"], { bg: string; color: string }> = {
@@ -20,6 +20,18 @@ const MONEY_ICONS = new Set(["payments", "wallet", "star-fill", "sparkles"]);
 export function NotifikasiClient() {
   const { state, markRead, markAllRead, unread } = useDemo();
   const [filter, setFilter] = useState("semua");
+  const [marking, setMarking] = useState(false);
+
+  const handleRead = (id: string) => {
+    void markRead(id).catch((error) => toast.error(errorMessage(error)));
+  };
+  const handleAllRead = () => {
+    if (marking) return;
+    setMarking(true);
+    void markAllRead()
+      .catch((error) => toast.error(errorMessage(error)))
+      .finally(() => setMarking(false));
+  };
 
   const shown = useMemo(
     () =>
@@ -58,7 +70,7 @@ export function NotifikasiClient() {
           key={item.id}
           href={item.href}
           className={`notif-item${item.read ? "" : " is-unread"}`}
-          onClick={() => markRead(item.id)}
+          onClick={() => handleRead(item.id)}
         >
           {content}
         </Link>
@@ -70,7 +82,7 @@ export function NotifikasiClient() {
         type="button"
         className={`notif-item${item.read ? "" : " is-unread"}`}
         style={{ width: "100%", border: 0, background: "transparent", textAlign: "left" }}
-        onClick={() => markRead(item.id)}
+        onClick={() => handleRead(item.id)}
       >
         {content}
       </button>
@@ -91,7 +103,7 @@ export function NotifikasiClient() {
             {unread > 0 ? <Badge variant="primary">{unread}</Badge> : null}
           </div>
         </div>
-        <Button variant="ghost" size="sm" onClick={markAllRead}>
+        <Button variant="ghost" size="sm" onClick={handleAllRead} disabled={marking}>
           <Icon name="check" /> Tandai dibaca
         </Button>
       </div>

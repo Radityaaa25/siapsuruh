@@ -4,7 +4,7 @@ import { Avatar, Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
 
@@ -37,6 +37,7 @@ export function TugaskuClient() {
   const [role, setRole] = useState<"requester" | "solver">("requester");
   const [status, setStatus] = useState("aktif");
   const [cancelTarget, setCancelTarget] = useState<Job | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const requester = useMemo(
     () => state.mine.filter((job) => job.role === "requester"),
@@ -53,11 +54,18 @@ export function TugaskuClient() {
     active.reduce((sum, job) => sum + (job.status === "open" ? 0 : job.price), 0),
   );
 
-  function confirmCancel() {
-    if (!cancelTarget) return;
-    cancelJob(cancelTarget.id);
-    setCancelTarget(null);
-    toast.success("Tugas dibatalkan. Dana escrow dikembalikan sesuai ketentuan.");
+  async function confirmCancel() {
+    if (!cancelTarget || cancelling) return;
+    setCancelling(true);
+    try {
+      await cancelJob(cancelTarget.id);
+      toast.success("Tugas dibatalkan. Dana escrow dikembalikan sesuai ketentuan.");
+      setCancelTarget(null);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setCancelling(false);
+    }
   }
 
   return (
@@ -400,8 +408,14 @@ export function TugaskuClient() {
               >
                 Jangan batalkan
               </Button>
-              <Button variant="danger" size="lg" className="grow" onClick={confirmCancel}>
-                Konfirmasi
+              <Button
+                variant="danger"
+                size="lg"
+                className="grow"
+                onClick={confirmCancel}
+                disabled={cancelling}
+              >
+                {cancelling ? "Membatalkan…" : "Konfirmasi"}
               </Button>
             </div>
           </div>

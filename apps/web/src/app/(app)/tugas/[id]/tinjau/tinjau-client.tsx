@@ -3,8 +3,9 @@
 import { Avatar, Badge, Button, Card, Icon, type Step, Stepper } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useState } from "react";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
 
@@ -20,8 +21,11 @@ export function TinjauClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
-  const { state, getJob, confirmJob } = useDemo();
+  const { state, getJob, confirmJob, requestRevision } = useDemo();
   const job = getJob(id);
+  const [busy, setBusy] = useState(false);
+  const [revisionNote, setRevisionNote] = useState("");
+  const [showRevision, setShowRevision] = useState(false);
 
   if (!job) {
     return (
@@ -40,13 +44,42 @@ export function TinjauClient() {
   const doneCount = job.checklist.filter((item) => item.done).length;
   const photos = job.proofPhotos ?? [];
   const completed = job.status === "completed";
-  const proofAuthor = job.role === "solver" ? state.profile.name : "Solver";
-  const proofInitials = job.role === "solver" ? state.profile.initials : "PJ";
+  const canReview = job.role === "requester" && job.status === "submitted";
+  const proofAuthor = job.role === "solver" ? state.profile.name : (job.solver?.name ?? "Solver");
+  const proofInitials =
+    job.role === "solver" ? state.profile.initials : (job.solver?.initials ?? "SV");
 
-  function confirm() {
-    confirmJob(id);
-    toast.success("Pekerjaan dikonfirmasi. Dana diteruskan ke Solver.");
-    router.push(`/tugas/${id}/selesai`);
+  async function confirm() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await confirmJob(id);
+      toast.success("Pekerjaan dikonfirmasi. Dana diteruskan ke Solver.");
+      router.push(`/tugas/${id}/selesai`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendRevision() {
+    const note = revisionNote.trim();
+    if (note.length < 3) {
+      toast.error("Tulis catatan revisi minimal 3 karakter.");
+      return;
+    }
+    if (busy) return;
+    setBusy(true);
+    try {
+      await requestRevision(id, note);
+      toast.success("Permintaan revisi dikirim ke Solver.");
+      router.push(`/tugas/${id}/chat`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -191,6 +224,31 @@ export function TinjauClient() {
         </Link>
       </Button>
 
+      {showRevision && canReview ? (
+        <Card className="card--pad mt-12">
+          <div className="field">
+            <label className="label" htmlFor="revisionNote">
+              Catatan revisi <span className="opt">wajib</span>
+            </label>
+            <div className="textarea-wrap">
+              <textarea
+                className="textarea"
+                id="revisionNote"
+                maxLength={280}
+                style={{ minHeight: 90 }}
+                value={revisionNote}
+                onChange={(event) => setRevisionNote(event.target.value)}
+                placeholder="Contoh: sudut ruangan belum dibersihkan dan bukti kurang jelas."
+              />
+              <span className="char-count">{revisionNote.length}/280</span>
+            </div>
+          </div>
+          <Button size="lg" block className="mt-12" onClick={sendRevision} disabled={busy}>
+            <Icon name="send" /> Kirim Permintaan Revisi
+          </Button>
+        </Card>
+      ) : null}
+
       <div className="bottom-bar">
         <div className="bottom-bar-inner">
           {completed ? (
@@ -199,20 +257,28 @@ export function TinjauClient() {
                 <Icon name="check-circle" /> Lihat Ringkasan
               </Link>
             </Button>
-          ) : (
+          ) : canReview ? (
             <>
               <Button
                 variant="outline"
                 size="lg"
                 className="grow"
-                onClick={() => toast.success("Permintaan revisi dikirim beserta catatanmu.")}
+                disabled={busy}
+                onClick={() => setShowRevision((value) => !value)}
               >
                 <Icon name="refresh" /> Minta Revisi
               </Button>
-              <Button size="lg" className="grow" onClick={confirm}>
-                <Icon name="check-circle" /> Konfirmasi Selesai
+              <Button size="lg" className="grow" onClick={confirm} disabled={busy}>
+                <Icon name="check-circle" /> {busy ? "Memproses…" : "Konfirmasi Selesai"}
               </Button>
             </>
+          ) : (
+            <Button asChild size="lg" className="grow">
+              <Link href={`/tugas/${id}/chat`}>
+                <Icon name={job.role === "solver" ? "clock" : "message"} />
+                {job.role === "solver" ? "Menunggu Konfirmasi Requester" : "Kembali ke Chat"}
+              </Link>
+            </Button>
           )}
         </div>
       </div>

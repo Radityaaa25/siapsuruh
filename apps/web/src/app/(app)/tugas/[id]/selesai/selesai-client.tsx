@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 
 const CATEGORY_ICON: Record<string, string> = {
@@ -26,6 +26,7 @@ export function SelesaiClient() {
   const job = getJob(id);
   const [rating, setRating] = useState(job?.review?.rating ?? 0);
   const [comment, setComment] = useState(job?.review?.comment ?? "");
+  const [busy, setBusy] = useState(false);
 
   if (!job) {
     return (
@@ -41,14 +42,39 @@ export function SelesaiClient() {
     );
   }
 
-  function sendRating() {
+  if (job.status !== "completed") {
+    return (
+      <Card className="empty">
+        <div className="empty-icon">
+          <Icon name="clock" />
+        </div>
+        <h3>Tugas belum selesai</h3>
+        <p>Ringkasan pembayaran muncul setelah pekerjaan dikonfirmasi.</p>
+        <Button asChild className="mt-12">
+          <Link href={`/tugas/${id}`}>Kembali ke tugas</Link>
+        </Button>
+      </Card>
+    );
+  }
+
+  const otherName = job.role === "requester" ? (job.solver?.name ?? "Solver") : job.poster.name;
+
+  async function sendRating() {
     if (rating === 0) {
       toast.error("Pilih bintang dulu sebelum mengirim.");
       return;
     }
-    submitReview(id, rating, comment.trim() || undefined);
-    toast.success("Rating terkirim. Terima kasih!");
-    router.push("/beranda");
+    if (busy) return;
+    setBusy(true);
+    try {
+      await submitReview(id, rating, comment.trim() || undefined);
+      toast.success("Rating terkirim. Terima kasih!");
+      router.push("/beranda");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -78,7 +104,7 @@ export function SelesaiClient() {
 
       <div className="grid-2--even mt-20">
         <Card className="card--pad">
-          <h2 style={{ fontSize: 16 }}>Bagaimana kerja sama dengan {job.poster.name}?</h2>
+          <h2 style={{ fontSize: 16 }}>Bagaimana kerja sama dengan {otherName}?</h2>
           <p className="tiny mt-4">Beri penilaian jujur untuk membantu komunitas.</p>
           <fieldset
             className="rating-stars mt-8"
@@ -124,8 +150,8 @@ export function SelesaiClient() {
               jujur.
             </span>
           </div>
-          <Button size="lg" block className="mt-16" onClick={sendRating}>
-            <Icon name="star-fill" /> Kirim Rating &amp; Kembali
+          <Button size="lg" block className="mt-16" onClick={sendRating} disabled={busy}>
+            <Icon name="star-fill" /> {busy ? "Mengirim…" : "Kirim Rating & Kembali"}
           </Button>
         </Card>
 
@@ -143,7 +169,7 @@ export function SelesaiClient() {
                 <div className="strong" style={{ fontSize: 14 }}>
                   {job.title}
                 </div>
-                <div className="tiny">{job.poster.name} • hari ini</div>
+                <div className="tiny">{otherName} • hari ini</div>
               </div>
             </div>
             <div className="divider" />

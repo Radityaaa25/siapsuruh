@@ -516,6 +516,22 @@ async function main() {
   assert("admin aal2 sees all accounts", await countAs(admin, "aal2", "user_accounts"), 5);
   assert("profiles readable by all signed in", await countAs(outsider, "aal1", "user_profiles"), 5);
 
+  await setActor(outsider, "aal1");
+  await q("reset role");
+  await q("set role authenticated");
+  let piiDenied = false;
+  try {
+    await q("select identity_ref from public.user_profiles limit 1");
+  } catch (error) {
+    piiDenied = error.message.includes("permission denied");
+  }
+  const safeProfile = await one(
+    "select count(identity_status)::int as n from public.user_profiles",
+  );
+  await q("reset role");
+  assert("profile PII hidden from authenticated", piiDenied, true);
+  assert("profile safe columns readable", safeProfile.n >= 1, true);
+
   await setActor("", "aal1");
   await q("reset role");
   await q("set role anon");
@@ -529,6 +545,205 @@ async function main() {
   }
   assert("anon denied job select", anonDenied, true);
   await q("reset role");
+
+  // --- Fase 3: two-location jobs and per-stop destination proof
+  const routeReq = await createUser("route@example.com", "Rute Requester");
+  await q("update public.user_accounts set wallet_balance_idr = 100000 where user_id = $1", [
+    routeReq,
+  ]);
+  await setActor(routeReq);
+  const routeJob = await createJob(routeReq, "Antar dokumen", 30000);
+  await q("select public.internal_set_job_stops($1, $2::jsonb)", [
+    routeJob,
+    JSON.stringify([
+      {
+        kind: "pickup",
+        label: "Kantor A",
+        area: "Dago",
+        address: "Jl. Ir. H. Juanda No. 1, Dago",
+        lat: -6.9,
+        lng: 107.6,
+      },
+      {
+        kind: "destination",
+        label: "Kantor B",
+        area: "Coblong",
+        address: "Jl. Dipati Ukur No. 2, Coblong",
+        lat: -6.89,
+        lng: 107.61,
+      },
+    ]),
+  ]);
+  const routeRow = await one(
+    "select is_route, route_distance_m from public.micro_jobs where id = $1",
+    [routeJob],
+  );
+  assert("route job flagged", routeRow.is_route, true);
+  const requesterStops = await q("select * from public.job_stops_for($1::uuid[])", [[routeJob]]);
+  assert("route has two stops", requesterStops.rows.length, 2);
+  assert(
+    "requester reads full stop address",
+    requesterStops.rows[0].address_text,
+    "Jl. Ir. H. Juanda No. 1, Dago",
+  );
+
+  await setActor(outsider, "aal1");
+  await q("reset role");
+  await q("set role authenticated");
+  const outsiderStops = await q("select * from public.job_stops_for($1::uuid[])", [[routeJob]]);
+  await q("reset role");
+  assert("outsider sees stop area", outsiderStops.rows.length, 2);
+  assert("outsider address masked", outsiderStops.rows[0].address_text, null);
+
+  await setActor(solver);
+  await one("select * from public.claim_job($1)", [routeJob]);
+  await one("select public.start_job($1, $2, $3, $4) as s", [routeJob, -6.9, 107.6, 10]);
+  const pickupStop = await one(
+    "select id from public.job_stops where job_id = $1 and kind = 'pickup'",
+    [routeJob],
+  );
+  const checkinProof = await one(
+    "select stop_id from public.job_proofs where job_id = $1 and kind = 'gps_checkin'",
+    [routeJob],
+  );
+  assert("pickup check-in linked to stop", checkinProof.stop_id, pickupStop.id);
+
+  let routeError = "";
+  try {
+    await one("select public.submit_job($1, null) as s", [routeJob]);
+  } catch (error) {
+    routeError = error.message;
+  }
+  assert("route submit needs any photo", routeError.includes("PROOF_REQUIRED"), true);
+
+  await q("reset role");
+  await q(
+    "insert into public.job_proofs (job_id, uploader_id, kind, storage_path) values ($1, $2, 'photo', $3)",
+    [routeJob, solver, `${routeJob}/generic.jpg`],
+  );
+  await setActor(solver);
+  let destinationError = "";
+  try {
+    await one("select public.submit_job($1, null) as s", [routeJob]);
+  } catch (error) {
+    destinationError = error.message;
+  }
+  assert(
+    "route submit requires destination proof",
+    destinationError.includes("DESTINATION_PROOF_REQUIRED"),
+    true,
+  );
+
+  const destinationStop = await one(
+    "select id from public.job_stops where job_id = $1 and kind = 'destination'",
+    [routeJob],
+  );
+  await q("reset role");
+  await q(
+    "insert into public.job_proofs (job_id, uploader_id, kind, storage_path, stop_id) values ($1, $2, 'photo', $3, $4)",
+    [routeJob, solver, `${routeJob}/destination.jpg`, destinationStop.id],
+  );
+  await setActor(solver);
+  const routeSubmit = await one("select public.submit_job($1, null) as s", [routeJob]);
+  await q("reset role");
+  assert("route submit after destination proof", routeSubmit.s, "submitted");
+
+  // --- Fase 4: chat photos bucket + image messages
+  const chatBucket = await one(
+    "select public, file_size_limit from storage.buckets where id = 'chat'",
+  );
+  assert(
+    "chat bucket private",
+    [chatBucket.public, Number(chatBucket.file_size_limit)],
+    [false, 8388608],
+  );
+
+  await setActor(routeReq);
+  await q("reset role");
+  await q("set role authenticated");
+  const chatMsg = await one(
+    "insert into public.job_messages (job_id, sender_id, body, image_path) values ($1, $2, $3, $4) returning image_path",
+    [routeJob, routeReq, "lihat ini", `${routeJob}/chat.jpg`],
+  );
+  await q("reset role");
+  assert("chat message stores image path", chatMsg.image_path, `${routeJob}/chat.jpg`);
+
+  // --- Fase B: blocks and reports
+  const blockJob = await createJob(requester, "Uji blokir", 20000);
+  await setActor(solver);
+  await q("insert into public.user_blocks (blocker_id, blocked_id) values ($1, $2)", [
+    solver,
+    requester,
+  ]);
+  let blockErr = "";
+  try {
+    await one("select * from public.claim_job($1)", [blockJob]);
+  } catch (error) {
+    blockErr = error.message;
+  }
+  assert("blocked solver cannot claim", blockErr.includes("BLOCKED"), true);
+  await q("delete from public.user_blocks where blocker_id = $1 and blocked_id = $2", [
+    solver,
+    requester,
+  ]);
+  const report = await one(
+    "insert into public.job_reports (job_id, reporter_id, reason, note) values ($1, $2, 'penipuan', 'uji') returning id",
+    [blockJob, solver],
+  );
+  assert("job report created", typeof report.id, "string");
+
+  // --- Fase A: flag-gated identity verification
+  await q(
+    "update public.app_settings set value = '10000'::jsonb where key = 'require_identity_over_idr'",
+  );
+  const trustReq = await createUser("trustreq@example.com", "Trust Requester");
+  const trustSolver = await createUser("trustsolver@example.com", "Trust Solver");
+  await q("update public.user_accounts set wallet_balance_idr = 100000 where user_id = $1", [
+    trustReq,
+  ]);
+  await setActor(trustReq);
+  const trustJob = await createJob(trustReq, "Uji verifikasi", 20000);
+  await setActor(trustSolver);
+  let trustErr = "";
+  try {
+    await one("select * from public.claim_job($1)", [trustJob]);
+  } catch (error) {
+    trustErr = error.message;
+  }
+  assert("identity gate blocks unverified", trustErr.includes("IDENTITY_REQUIRED"), true);
+  await q("update public.user_profiles set identity_status = 'verified' where id = $1", [
+    trustSolver,
+  ]);
+  const trustClaim = await one("select status from public.claim_job($1)", [trustJob]);
+  assert("identity gate allows verified", trustClaim.status, "funded");
+  await q(
+    "update public.app_settings set value = '0'::jsonb where key = 'require_identity_over_idr'",
+  );
+
+  // --- Fase C: eKYC status application is service-role only
+  const ekycUser = await createUser("ekyc@example.com", "Ekyc User");
+  await setActor(ekycUser);
+  await q("reset role");
+  await q("set role authenticated");
+  let ekycDenied = false;
+  try {
+    await one("select public.internal_set_identity($1, 'verified', 'mock', 'ref-1')", [ekycUser]);
+  } catch (error) {
+    ekycDenied = error.message.includes("permission denied");
+  }
+  await q("reset role");
+  assert("identity rpc locked to service role", ekycDenied, true);
+
+  await q("select public.internal_set_identity($1, 'verified', 'mock', 'ref-1')", [ekycUser]);
+  const ident = await one(
+    "select identity_status, identity_provider, identity_ref from public.user_profiles where id = $1",
+    [ekycUser],
+  );
+  assert(
+    "identity status applied",
+    [ident.identity_status, ident.identity_provider, ident.identity_ref],
+    ["verified", "mock", "ref-1"],
+  );
 
   // --- privilege hardening: money-moving RPCs are server-only
   const acl = await one(

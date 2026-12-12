@@ -1,28 +1,36 @@
+import type { NearbyCursor } from "@siapsuruh/db/queries";
 import {
   getAccount,
   getJob,
   getMyCredit,
   getProfile,
+  listBlockedUserIds,
+  listJobStops,
   listJobsByIds,
   listLedger,
   listMessages,
   listMyJobs,
   listNearbyOfflineJobs,
+  listNearbyOfflineJobsPage,
   listNotifications,
   listOffers,
   listOpenOnlineJobs,
   listProfiles,
   listProofs,
+  listReviewsFor,
 } from "@siapsuruh/db/queries";
 import type {
   AccountRow,
   JobRow,
+  JobStopRow,
   LedgerRow,
   MessageRow,
   NearbyJobRow,
   NotificationRow,
   OfferRow,
   ProfileRow,
+  ProofRow,
+  ReviewRow,
 } from "@siapsuruh/db/types";
 import type { JobCategory, JobMode, JobStatus } from "@siapsuruh/validators";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -30,10 +38,13 @@ import type {
   ChatMessage,
   DemoState,
   Job,
+  JobProof,
+  JobStop,
   LedgerEntry,
   Notification,
   Offer,
   Profile,
+  Review,
 } from "@/lib/types";
 
 const TX_TITLE: Record<string, string> = {
@@ -115,23 +126,63 @@ function mapLevel(level: ProfileRow["level"] | undefined): Profile["level"] {
   return "Bronze";
 }
 
+function levelProgress(completed: number): NonNullable<Profile["nextLevel"]> {
+  const silverAt = 5;
+  const goldAt = 30;
+  if (completed < silverAt) {
+    return {
+      label: "Silver",
+      remaining: silverAt - completed,
+      percent: (completed / silverAt) * 100,
+    };
+  }
+  if (completed < goldAt) {
+    return {
+      label: "Gold",
+      remaining: goldAt - completed,
+      percent: ((completed - silverAt) / (goldAt - silverAt)) * 100,
+    };
+  }
+  return { label: "Level tertinggi", remaining: 0, percent: 100 };
+}
+
 function mapProfile(row: ProfileRow | null | undefined, userId: string): Profile {
   const name = row?.full_name ?? "Pengguna Siapsuruh";
   const rating =
     row?.avg_rating === null || row?.avg_rating === undefined ? 0 : num(row.avg_rating);
+  const completed = row?.completed_jobs ?? 0;
+  const reviews = row?.rating_count ?? 0;
+  const next = levelProgress(completed);
   return {
     name,
     initials: initials(name) || userId.slice(0, 2).toUpperCase(),
+    avatarUrl: row?.avatar_url ?? undefined,
     area: "Bandung",
     bio: row?.bio ?? "",
     rating: Number(rating.toFixed(1)),
-    reviews: row?.rating_count ?? 0,
-    completed: row?.completed_jobs ?? 0,
+    reviews,
+    completed,
     level: mapLevel(row?.level),
-    verified: false,
+    verified: row?.identity_status === "verified",
+    phoneVerified: Boolean(row?.phone_verified_at),
+    identityStatus: row?.identity_status ?? "unverified",
     skills: [],
     completionRate: 100,
-    pointsToNext: "Terus selesaikan tugas",
+    pointsToNext: next.remaining > 0 ? `${next.label} · ${next.remaining} tugas lagi` : next.label,
+    nextLevel: next,
+  };
+}
+
+function mapReview(row: ReviewRow, reviewer: ProfileRow | undefined, jobTitle: string): Review {
+  const name = reviewer?.full_name ?? "Pengguna";
+  return {
+    id: row.id,
+    reviewerName: name,
+    reviewerInitials: initials(name) || "PG",
+    rating: row.rating,
+    comment: row.comment ?? "",
+    time: timeAgo(row.created_at),
+    jobTitle,
   };
 }
 
@@ -149,22 +200,49 @@ function mapChecklist(row: JobRow | NearbyJobRow) {
   });
 }
 
+function mapsUrlFor(stop: JobStopRow): string {
+  const lat = stop.private_lat;
+  const lng = stop.private_lng;
+  if (stop.address_text && typeof lat === "number" && typeof lng === "number") {
+    return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    stop.area_label ?? stop.label,
+  )}`;
+}
+
+function mapStops(rows: JobStopRow[]): JobStop[] {
+  return rows.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    label: row.label,
+    area: row.area_label ?? "",
+    address: row.address_text ?? undefined,
+    notes: row.notes ?? undefined,
+    lat: row.private_lat ?? row.public_lat ?? undefined,
+    lng: row.private_lng ?? row.public_lng ?? undefined,
+    mapsUrl: mapsUrlFor(row),
+  }));
+}
+
 function mapJob(
   row: JobRow,
   opts: {
     userId: string;
-    profile?: ProfileRow;
+    requesterProfile?: ProfileRow;
+    solverProfile?: ProfileRow;
     distanceM?: number;
     lat?: number;
     lng?: number;
-    proofPhotos?: string[];
+    proofs?: JobProof[];
+    stops?: JobStopRow[];
   },
 ): Job {
-  const posterName = opts.profile?.full_name ?? "Requester";
+  const posterName = opts.requesterProfile?.full_name ?? "Requester";
   const rating =
-    opts.profile?.avg_rating === null || opts.profile?.avg_rating === undefined
+    opts.requesterProfile?.avg_rating === null || opts.requesterProfile?.avg_rating === undefined
       ? 0
-      : num(opts.profile.avg_rating);
+      : num(opts.requesterProfile.avg_rating);
   const status = mapStatus(row.status);
   const role =
     row.solver_id === opts.userId
@@ -172,6 +250,11 @@ function mapJob(
       : row.requester_id === opts.userId
         ? "requester"
         : "none";
+  const solverName = opts.solverProfile?.full_name ?? "Solver";
+  const solverRating =
+    opts.solverProfile?.avg_rating === null || opts.solverProfile?.avg_rating === undefined
+      ? 0
+      : num(opts.solverProfile.avg_rating);
   return {
     id: row.id,
     title: row.title,
@@ -192,14 +275,27 @@ function mapJob(
     duration: row.ai_meta?.estimatedMinutes ?? 60,
     skills: row.ai_meta?.skills ?? [],
     checklist: mapChecklist(row),
+    requesterId: row.requester_id,
+    solverId: row.solver_id ?? undefined,
     poster: {
       name: posterName,
       initials: initials(posterName) || "PM",
       rating: Number(rating.toFixed(1)),
-      verified: Boolean(opts.profile?.completed_jobs),
+      verified: Boolean(opts.requesterProfile?.completed_jobs),
     },
+    solver: row.solver_id
+      ? {
+          name: solverName,
+          initials: initials(solverName) || "SV",
+          rating: Number(solverRating.toFixed(1)),
+        }
+      : undefined,
     role,
-    proofPhotos: opts.proofPhotos ?? [],
+    proofs: opts.proofs ?? [],
+    proofPhotos: (opts.proofs ?? []).map((proof) => proof.label),
+    stops: opts.stops?.length ? mapStops(opts.stops) : undefined,
+    isRoute: row.is_route ?? false,
+    routeDistanceM: row.route_distance_m ?? 0,
     submittedAt: row.submitted_at ? timeAgo(row.submitted_at) : undefined,
     completedAt: row.completed_at ? timeAgo(row.completed_at) : undefined,
   };
@@ -274,7 +370,11 @@ function mapOffer(row: OfferRow): Offer {
   };
 }
 
-function mapMessages(rows: MessageRow[], userId: string): Record<string, ChatMessage[]> {
+function mapMessages(
+  rows: MessageRow[],
+  userId: string,
+  signedUrls: Map<string, string>,
+): Record<string, ChatMessage[]> {
   const chats: Record<string, ChatMessage[]> = {};
   for (const row of rows) {
     const list = chats[row.job_id] ?? [];
@@ -282,6 +382,7 @@ function mapMessages(rows: MessageRow[], userId: string): Record<string, ChatMes
       id: row.id,
       from: row.sender_id === userId ? "me" : "them",
       text: row.body ?? "",
+      imageUrl: row.image_path ? signedUrls.get(row.image_path) : undefined,
       time: clockTime(row.created_at),
     });
     chats[row.job_id] = list;
@@ -289,34 +390,97 @@ function mapMessages(rows: MessageRow[], userId: string): Record<string, ChatMes
   return chats;
 }
 
-export async function loadRemoteState(
+async function signChatImages(
+  client: SupabaseClient,
+  messages: MessageRow[],
+): Promise<Map<string, string>> {
+  const paths = [...new Set(messages.map((row) => row.image_path).filter(Boolean))] as string[];
+  if (paths.length === 0) return new Map();
+  try {
+    const { data } = await client.storage.from("chat").createSignedUrls(paths, 3600);
+    const map = new Map<string, string>();
+    for (const item of data ?? []) {
+      if (item.signedUrl && item.path) map.set(item.path, item.signedUrl);
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
+export type FeedPage = { jobs: Job[]; cursor?: NearbyCursor; hasMore: boolean };
+
+async function buildFeed(
   client: SupabaseClient,
   userId: string,
-  center?: { lat: number; lng: number },
-): Promise<Partial<DemoState>> {
-  const [profile, account, myJobs, onlineJobs, credit] = await Promise.all([
-    getProfile(client, userId),
-    getAccount(client, userId),
-    listMyJobs(client, userId),
-    listOpenOnlineJobs(client),
-    getMyCredit(client),
-  ]);
-
+  center: { lat: number; lng: number } | undefined,
+  cursor?: NearbyCursor,
+): Promise<FeedPage> {
   let nearby: NearbyJobRow[] = [];
-  try {
-    if (center) {
-      nearby = await listNearbyOfflineJobs(client, center.lat, center.lng);
+  if (center) {
+    try {
+      nearby = cursor
+        ? await listNearbyOfflineJobsPage(client, center.lat, center.lng, cursor)
+        : await listNearbyOfflineJobs(client, center.lat, center.lng);
+    } catch {
+      nearby = [];
     }
-  } catch {
-    nearby = [];
   }
 
   const nearIds = nearby.map((row) => row.id);
   const nearJobs = await listJobsByIds(client, nearIds);
   const nearMeta = new Map(nearby.map((row) => [row.id, row]));
-  // Jobs the user has bid on stay in the nearby feed even after negotiating,
-  // because nearby_jobs includes them via is_job_bidder().
-  const baseFeedRows = [...nearJobs, ...onlineJobs];
+  // Online jobs are newest-first and only hydrated on the first page.
+  const onlineJobs = cursor ? [] : await listOpenOnlineJobs(client);
+  const rows = [...nearJobs, ...onlineJobs];
+
+  const profileIds = rows.flatMap((row) => [row.requester_id, row.solver_id]);
+  const profiles = await listProfiles(
+    client,
+    profileIds.filter((id): id is string => Boolean(id)),
+  );
+  const profileMap = new Map(profiles.map((row) => [row.id, row]));
+
+  const jobs = rows.map((row) => {
+    const meta = nearMeta.get(row.id);
+    return mapJob(row, {
+      userId,
+      requesterProfile: profileMap.get(row.requester_id),
+      solverProfile: row.solver_id ? profileMap.get(row.solver_id) : undefined,
+      distanceM: num(meta?.distance_m),
+      lat: meta?.lat ?? undefined,
+      lng: meta?.lng ?? undefined,
+    });
+  });
+
+  const last = nearby[nearby.length - 1];
+  const next = last
+    ? { distanceM: num(last.distance_m), createdAt: last.created_at, id: last.id }
+    : undefined;
+  return { jobs, cursor: next, hasMore: nearby.length >= 50 };
+}
+
+export async function loadFeedMore(
+  client: SupabaseClient,
+  userId: string,
+  center: { lat: number; lng: number } | undefined,
+  cursor: NearbyCursor,
+): Promise<FeedPage> {
+  return buildFeed(client, userId, center, cursor);
+}
+
+export async function loadRemoteState(
+  client: SupabaseClient,
+  userId: string,
+  center?: { lat: number; lng: number },
+): Promise<Partial<DemoState> & { feedCursor?: NearbyCursor; feedHasMore?: boolean }> {
+  const [profile, account, myJobs, credit, feedPage] = await Promise.all([
+    getProfile(client, userId),
+    getAccount(client, userId),
+    listMyJobs(client, userId),
+    getMyCredit(client),
+    buildFeed(client, userId, center),
+  ]);
 
   const jobIds = myJobs.map((row) => row.id);
   const [notifications, ledger, offers] = await Promise.all([
@@ -326,38 +490,43 @@ export async function loadRemoteState(
   ]);
   // Include jobs the user bid on so negotiation chat loads for the bidder too.
   const chatJobIds = [...new Set([...jobIds, ...offers.map((row) => row.job_id)])];
-  const allJobIds = [...new Set([...chatJobIds, ...baseFeedRows.map((row) => row.id)])];
-  const [messages, proofs] = await Promise.all([
+  const [messages, proofs, stops] = await Promise.all([
     listMessages(client, chatJobIds),
-    listProofs(client, allJobIds),
+    listProofs(client, chatJobIds),
+    listJobStops(client, chatJobIds),
   ]);
-  const proofMap = new Map<string, string[]>();
+  const chatImages = await signChatImages(client, messages);
+  const proofMap = new Map<string, JobProof[]>();
   for (const proof of proofs) {
     const list = proofMap.get(proof.job_id) ?? [];
-    list.push(proofLabel(proof.file_name, proof.storage_path));
+    list.push({
+      label: proofLabel(proof.file_name, proof.storage_path),
+      stopId: proof.stop_id ?? undefined,
+    });
     proofMap.set(proof.job_id, list);
   }
+  const stopMap = new Map<string, JobStopRow[]>();
+  for (const stop of stops) {
+    const list = stopMap.get(stop.job_id) ?? [];
+    list.push(stop);
+    stopMap.set(stop.job_id, list);
+  }
 
-  const feedRows = baseFeedRows;
-
-  const profileIds = [...feedRows, ...myJobs].flatMap((row) => [row.requester_id, row.solver_id]);
+  const profileIds = myJobs.flatMap((row) => [row.requester_id, row.solver_id]);
   const profiles = await listProfiles(
     client,
     profileIds.filter((id): id is string => Boolean(id)),
   );
   const profileMap = new Map(profiles.map((row) => [row.id, row]));
 
-  const feed = feedRows.map((row) => {
-    const meta = nearMeta.get(row.id);
-    return mapJob(row, {
-      userId,
-      profile: profileMap.get(row.requester_id),
-      distanceM: num(meta?.distance_m),
-      lat: meta?.lat ?? undefined,
-      lng: meta?.lng ?? undefined,
-      proofPhotos: proofMap.get(row.id),
-    });
-  });
+  const reviews = await listReviewsFor(client, userId);
+  const [reviewJobs, reviewProfiles] = await Promise.all([
+    listJobsByIds(client, [...new Set(reviews.map((row) => row.job_id))]),
+    listProfiles(client, [...new Set(reviews.map((row) => row.reviewer_id))]),
+  ]);
+  const reviewJobMap = new Map(reviewJobs.map((row) => [row.id, row.title]));
+  const reviewProfileMap = new Map(reviewProfiles.map((row) => [row.id, row]));
+  const blockedUserIds = await listBlockedUserIds(client, userId);
 
   return {
     profile: mapProfile(profile, userId),
@@ -368,22 +537,30 @@ export async function loadRemoteState(
     creditRemaining: num(credit?.credit_remaining_idr),
     creditDebt: num(credit?.credit_debt_idr),
     codDebt: num(credit?.cod_debt_idr),
-    feed,
+    feed: feedPage.jobs,
+    feedCursor: feedPage.cursor,
+    feedHasMore: feedPage.hasMore,
     mine: myJobs.map((row) => {
-      const meta = nearMeta.get(row.id);
       return mapJob(row, {
         userId,
-        profile: profileMap.get(row.solver_id ?? row.requester_id),
-        lat: meta?.lat ?? undefined,
-        lng: meta?.lng ?? undefined,
-        distanceM: num(meta?.distance_m),
-        proofPhotos: proofMap.get(row.id),
+        requesterProfile: profileMap.get(row.requester_id),
+        solverProfile: row.solver_id ? profileMap.get(row.solver_id) : undefined,
+        proofs: proofMap.get(row.id),
+        stops: stopMap.get(row.id),
       });
     }),
     offers: offers.map(mapOffer),
-    chats: mapMessages(messages, userId),
+    chats: mapMessages(messages, userId, chatImages),
     notifications: notifications.map(mapNotification),
     ledger: ledger.map(mapLedger),
+    reviews: reviews.map((row) =>
+      mapReview(
+        row,
+        reviewProfileMap.get(row.reviewer_id),
+        reviewJobMap.get(row.job_id) ?? "Tugas",
+      ),
+    ),
+    blockedUserIds,
   };
 }
 
@@ -394,15 +571,31 @@ export async function fetchJobById(
 ): Promise<Job | null> {
   const row = await getJob(client, jobId);
   if (!row) return null;
-  const [profile, proofs] = await Promise.all([
+  const [requesterProfile, solverProfile, proofs, stops] = await Promise.all([
     getProfile(client, row.requester_id),
+    row.solver_id ? getProfile(client, row.solver_id) : Promise.resolve(null),
     listProofs(client, [jobId]),
+    listJobStops(client, [jobId]),
   ]);
   return mapJob(row, {
     userId,
-    profile: profile ?? undefined,
-    proofPhotos: proofs.map((proof) => proofLabel(proof.file_name, proof.storage_path)),
+    requesterProfile: requesterProfile ?? undefined,
+    solverProfile: solverProfile ?? undefined,
+    proofs: proofs.map((proof) => ({
+      label: proofLabel(proof.file_name, proof.storage_path),
+      stopId: proof.stop_id ?? undefined,
+    })),
+    stops,
   });
 }
 
-export type { AccountRow, JobRow, LedgerRow, MessageRow, NotificationRow, OfferRow };
+export type {
+  AccountRow,
+  JobRow,
+  JobStopRow,
+  LedgerRow,
+  MessageRow,
+  NotificationRow,
+  OfferRow,
+  ProofRow,
+};

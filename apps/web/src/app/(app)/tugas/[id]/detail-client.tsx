@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
+import { SafetyActions } from "@/components/safety-actions";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
 
@@ -158,14 +159,11 @@ export function TugasDetailClient() {
           >
             <Icon name="share" />
           </button>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Laporkan"
-            onClick={() => toast.info("Laporan dibuka. Pilih alasan yang sesuai.")}
-          >
-            <Icon name="flag" />
-          </button>
+          <SafetyActions
+            jobId={id}
+            otherUserId={isRequester ? job.solverId : job.requesterId}
+            otherName={isRequester ? (job.solver?.name ?? "Solver") : job.poster.name}
+          />
         </div>
       </div>
 
@@ -232,27 +230,61 @@ export function TugasDetailClient() {
 
           <Card className="card--pad">
             <div className="card-head">
-              <h2>Perkiraan lokasi</h2>
-              <Badge variant="outline" icon="lock">
-                Samar
+              <h2>{job.stops?.length ? "Rute tugas" : "Perkiraan lokasi"}</h2>
+              <Badge variant="outline" icon={job.stops?.length ? "navigation" : "lock"}>
+                {job.stops?.length ? "2 titik" : "Samar"}
               </Badge>
             </div>
-            <div className="row gap-10">
-              <span className="job-icon">
-                <Icon name="map-pin" />
-              </span>
-              <div className="grow">
-                <div className="strong" style={{ fontSize: 14.5 }}>
-                  ± {job.distanceM} m dari {job.area.split(",")[0]}
-                </div>
-                <div className="tiny">
-                  Alamat lengkap &amp; titik tepat dibuka setelah kesepakatan.
-                </div>
+            {job.stops?.length ? (
+              <div className="stack-sm">
+                {job.stops.map((stop, index) => (
+                  <div className="row gap-10 row--top" key={stop.id}>
+                    <span className="job-icon">
+                      <Icon name={stop.kind === "destination" ? "map-pin" : "package"} />
+                    </span>
+                    <div className="grow">
+                      <div className="strong" style={{ fontSize: 14.5 }}>
+                        {index + 1}. {stop.label}
+                      </div>
+                      {stop.area ? <div className="tiny">{stop.area}</div> : null}
+                      {stop.address ? (
+                        <div className="tiny">{stop.address}</div>
+                      ) : (
+                        <div className="tiny">Alamat lengkap dibuka setelah kesepakatan.</div>
+                      )}
+                    </div>
+                    <Button asChild variant="outline" size="sm">
+                      <a href={stop.mapsUrl} target="_blank" rel="noreferrer">
+                        Maps
+                      </a>
+                    </Button>
+                  </div>
+                ))}
+                {job.routeDistanceM ? (
+                  <div className="notice notice--neutral mt-8" style={{ fontSize: 12.5 }}>
+                    <Icon name="navigation" />
+                    <span>Perkiraan jarak rute ± {(job.routeDistanceM / 1000).toFixed(1)} km.</span>
+                  </div>
+                ) : null}
               </div>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/peta">Peta</Link>
-              </Button>
-            </div>
+            ) : (
+              <div className="row gap-10">
+                <span className="job-icon">
+                  <Icon name="map-pin" />
+                </span>
+                <div className="grow">
+                  <div className="strong" style={{ fontSize: 14.5 }}>
+                    ± {job.distanceM} m dari {job.area.split(",")[0]}
+                  </div>
+                  <div className="tiny">
+                    Alamat lengkap &amp; titik tepat dibuka setelah kesepakatan.
+                  </div>
+                </div>
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/peta">Peta</Link>
+                </Button>
+              </div>
+            )}
           </Card>
 
           <Card className="card--pad">
@@ -295,7 +327,7 @@ export function TugasDetailClient() {
           <Card className="card--pad">
             <div className="card-head">
               <h2>Requester</h2>
-              <Badge variant="silver">Silver</Badge>
+              <Badge variant="silver">{isRequester ? "Kamu" : "Silver"}</Badge>
             </div>
             <div className="row gap-12">
               <Avatar size="lg">{job.poster.initials}</Avatar>
@@ -318,6 +350,25 @@ export function TugasDetailClient() {
               <strong>± 5 menit</strong>
             </div>
           </Card>
+
+          {job.solver ? (
+            <Card className="card--pad">
+              <div className="card-head">
+                <h2>Solver</h2>
+                <Badge variant="success">{isSolver ? "Kamu" : "Ditugaskan"}</Badge>
+              </div>
+              <div className="row gap-12">
+                <Avatar size="lg">{job.solver.initials}</Avatar>
+                <div className="grow">
+                  <div className="strong">{job.solver.name}</div>
+                  <div className="rating-inline">
+                    <Icon name="star-fill" /> {job.solver.rating.toLocaleString("id-ID")}
+                  </div>
+                  <div className="tiny mt-2">Pihak yang mengerjakan tugas</div>
+                </div>
+              </div>
+            </Card>
+          ) : null}
 
           <Card className="card--soft card--pad">
             <div className="row gap-8 mb-8">

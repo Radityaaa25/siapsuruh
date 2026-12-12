@@ -5,12 +5,15 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
+import { SosActions } from "@/components/safety-actions";
+import { useUserLocation } from "@/lib/use-user-location";
 
 export function CheckinClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const { getJob, checkIn } = useDemo();
+  const { requestGps } = useUserLocation();
   const job = getJob(id);
   const router = useRouter();
   const [loading, setLoading] = useState(false);
@@ -29,13 +32,69 @@ export function CheckinClient() {
     );
   }
 
-  function submit() {
+  if (job.role !== "solver") {
+    return (
+      <Card className="empty">
+        <div className="empty-icon">
+          <Icon name="lock" />
+        </div>
+        <h3>Hanya untuk Solver</h3>
+        <p>Hanya Solver yang mengambil tugas ini yang bisa melakukan check-in.</p>
+        <Button asChild className="mt-12">
+          <Link href={`/tugas/${id}/chat`}>Kembali ke chat</Link>
+        </Button>
+      </Card>
+    );
+  }
+
+  if (job.mode !== "offline") {
+    return (
+      <Card className="empty">
+        <div className="empty-icon">
+          <Icon name="bolt" />
+        </div>
+        <h3>Tugas online tanpa check-in</h3>
+        <p>Tugas online tidak memerlukan check-in lokasi. Langsung kerjakan tugasnya.</p>
+        <Button asChild className="mt-12">
+          <Link href={`/tugas/${id}/kerjakan`}>Buka Pekerjaan</Link>
+        </Button>
+      </Card>
+    );
+  }
+
+  if (job.status !== "funded" && job.status !== "in_progress") {
+    return (
+      <Card className="empty">
+        <div className="empty-icon">
+          <Icon name="lock" />
+        </div>
+        <h3>Belum bisa check-in</h3>
+        <p>Check-in aktif setelah pembayaran escrow terkunci. Status: {job.status}.</p>
+        <Button asChild className="mt-12">
+          <Link href={`/tugas/${id}`}>Kembali ke tugas</Link>
+        </Button>
+      </Card>
+    );
+  }
+
+  async function submit() {
+    if (loading) return;
     setLoading(true);
-    window.setTimeout(() => {
-      checkIn(id, 12);
+    const gps = await requestGps();
+    if (!gps.ok) {
+      toast.error(gps.error);
+      setLoading(false);
+      return;
+    }
+    try {
+      await checkIn(id, gps.location.lat, gps.location.lng, gps.accuracy);
       toast.success("Check-in berhasil. Kamu berada dalam radius tugas.");
       router.push(`/tugas/${id}/kerjakan`);
-    }, 700);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -55,6 +114,10 @@ export function CheckinClient() {
         <Badge variant="success" dot>
           Siap
         </Badge>
+      </div>
+
+      <div className="mb-16">
+        <SosActions jobId={id} title={job.title} />
       </div>
 
       <div className="map" style={{ minHeight: "38vh", marginBottom: 16 }}>

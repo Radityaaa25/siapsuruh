@@ -1,11 +1,15 @@
 import { createAdminSupabase } from "@siapsuruh/db";
 import { NextResponse } from "next/server";
+import { guard } from "@/lib/http-guard";
 import { fetchMidtransStatus, type MidtransStatus, paymentOutcome } from "@/lib/midtrans";
 import { getServerSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
+  const limited = guard(request, "payment-status", 60, 60_000);
+  if (limited) return limited;
+
   const orderId = new URL(request.url).searchParams.get("orderId");
   if (!orderId) {
     return NextResponse.json({ error: "orderId wajib." }, { status: 422 });
@@ -32,7 +36,7 @@ export async function GET(request: Request) {
     .eq("order_id", orderId)
     .maybeSingle();
   if (paymentResult.error) {
-    return NextResponse.json({ error: paymentResult.error.message }, { status: 400 });
+    return NextResponse.json({ error: "Gagal memeriksa pembayaran." }, { status: 400 });
   }
   const payment = paymentResult.data;
   if (!payment || (payment.requester_id !== user.id && payment.solver_id !== user.id)) {
@@ -45,11 +49,8 @@ export async function GET(request: Request) {
   let status: MidtransStatus;
   try {
     status = await fetchMidtransStatus(orderId);
-  } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Gagal cek status." },
-      { status: 502 },
-    );
+  } catch {
+    return NextResponse.json({ error: "Gagal mengecek status pembayaran." }, { status: 502 });
   }
 
   const outcome = paymentOutcome(status);
@@ -65,7 +66,8 @@ export async function GET(request: Request) {
       p_provider_ref: status.transaction_id ?? null,
       p_raw: rawPayload,
     });
-    if (result.error) return NextResponse.json({ error: result.error.message }, { status: 400 });
+    if (result.error)
+      return NextResponse.json({ error: "Gagal memproses pembayaran." }, { status: 400 });
     return NextResponse.json({ status: result.data });
   }
   if (outcome === "expire" || outcome === "failed") {
@@ -74,8 +76,13 @@ export async function GET(request: Request) {
       p_status: status.transaction_status ?? "failed",
       p_raw: rawPayload,
     });
-    if (result.error) return NextResponse.json({ error: result.error.message }, { status: 400 });
+    if (result.error)
+      return NextResponse.json({ error: "Gagal memproses pembayaran." }, { status: 400 });
     return NextResponse.json({ status: result.data });
+  }
+  if (outcome === "refund") {
+    // Needs manual reconciliation; report the stored status unchanged.
+    return NextResponse.json({ status: payment.status });
   }
 
   return NextResponse.json({ status: "pending" });

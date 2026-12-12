@@ -13,12 +13,13 @@ import { areaLabel, distanceToJob, RADIUS_METERS } from "@/lib/geo";
 import { type UserLocation, useUserLocation } from "@/lib/use-user-location";
 
 export function BerandaClient() {
-  const { state, unread } = useDemo();
+  const { state, unread, feedHasMore, loadMoreFeed } = useDemo();
   const { location, setLocation, requestGps } = useUserLocation();
   const feedAnchorRef = useRef<HTMLDivElement>(null);
   const [radius, setRadius] = useState("5 km");
   const [tab, setTab] = useState("terdekat");
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const firstName = state.profile.name.split(" ")[0];
   const initials = state.profile.name
@@ -63,6 +64,15 @@ export function BerandaClient() {
       toast.error(result.error);
     }
     return result;
+  };
+
+  const handleLoadMore = async () => {
+    setLoadingMore(true);
+    try {
+      await loadMoreFeed();
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   return (
@@ -254,6 +264,14 @@ export function BerandaClient() {
                 </Card>
               )}
             </div>
+
+            {feedHasMore ? (
+              <div className="center mt-12" style={{ gridColumn: "1 / -1" }}>
+                <Button variant="outline" size="sm" disabled={loadingMore} onClick={handleLoadMore}>
+                  <Icon name="refresh" /> {loadingMore ? "Memuat…" : "Muat lebih banyak"}
+                </Button>
+              </div>
+            ) : null}
 
             <aside className="stack sticky-col">
               <Card className="card--pad summary-card">

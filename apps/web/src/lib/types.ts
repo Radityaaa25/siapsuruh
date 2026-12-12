@@ -2,6 +2,20 @@ import type { AiPreview, JobCategory, JobMode, JobStatus } from "@siapsuruh/vali
 
 export type ChecklistItem = { id: string; label: string; done?: boolean };
 
+export type JobStop = {
+  id: string;
+  kind: "pickup" | "destination" | "waypoint";
+  label: string;
+  area: string;
+  address?: string;
+  notes?: string;
+  lat?: number;
+  lng?: number;
+  mapsUrl: string;
+};
+
+export type JobProof = { label: string; stopId?: string };
+
 export type Job = {
   id: string;
   title: string;
@@ -18,13 +32,20 @@ export type Job = {
   area: string;
   lat?: number;
   lng?: number;
+  isRoute?: boolean;
+  routeDistanceM?: number;
+  stops?: JobStop[];
   postedAt: string;
   duration: number;
   skills: string[];
   checklist: ChecklistItem[];
+  requesterId?: string;
+  solverId?: string;
   poster: { name: string; initials: string; rating: number; verified?: boolean };
+  solver?: { name: string; initials: string; rating: number };
   role?: "solver" | "requester" | "none";
   photos?: string[];
+  proofs?: JobProof[];
   proofPhotos?: string[];
   submittedAt?: string;
   completedAt?: string;
@@ -45,6 +66,7 @@ export type ChatMessage = {
   id: string;
   from: "me" | "them";
   text: string;
+  imageUrl?: string;
   time: string;
 };
 
@@ -72,6 +94,7 @@ export type LedgerEntry = {
 export type Profile = {
   name: string;
   initials: string;
+  avatarUrl?: string;
   area: string;
   bio: string;
   rating: number;
@@ -79,9 +102,22 @@ export type Profile = {
   completed: number;
   level: "Bronze" | "Silver" | "Gold";
   verified: boolean;
+  phoneVerified?: boolean;
+  identityStatus?: "unverified" | "pending" | "verified" | "rejected";
   skills: string[];
   completionRate: number;
   pointsToNext: string;
+  nextLevel?: { label: string; remaining: number; percent: number };
+};
+
+export type Review = {
+  id: string;
+  reviewerName: string;
+  reviewerInitials: string;
+  rating: number;
+  comment: string;
+  time: string;
+  jobTitle: string;
 };
 
 export type DraftPreview = {
@@ -110,6 +146,8 @@ export type DemoState = {
   ledger: LedgerEntry[];
   profile: Profile;
   draft: DraftPreview;
+  reviews?: Review[];
+  blockedUserIds?: string[];
   lastPublishedId?: string;
   checkIn?: { jobId: string; at: string; accuracy: number };
 };

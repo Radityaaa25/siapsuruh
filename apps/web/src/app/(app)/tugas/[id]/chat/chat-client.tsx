@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
+import { SafetyActions } from "@/components/safety-actions";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
 
@@ -37,7 +38,10 @@ export function ChatClient() {
   const messages = getChatMessages(id);
   const jobOffers = state.offers.filter((offer) => offer.jobId === id);
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [respondingId, setRespondingId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -62,6 +66,8 @@ export function ChatClient() {
   const status = mine?.status ?? job.status;
   const isSolver = mine?.role === "solver";
   const isRequester = job.role === "requester";
+  const otherName = isRequester ? (job.solver?.name ?? "Solver") : job.poster.name;
+  const otherInitials = isRequester ? (job.solver?.initials ?? "SV") : job.poster.initials;
   const checkedIn = state.checkIn?.jobId === id;
   const canCheckIn = isSolver && job.mode === "offline" && !checkedIn && status !== "completed";
 
@@ -88,17 +94,47 @@ export function ChatClient() {
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!text.trim()) return;
-    sendMessage(id, text);
-    setText("");
+    if (!text.trim() || sending) return;
+    void (async () => {
+      setSending(true);
+      try {
+        await sendMessage(id, text);
+        setText("");
+      } catch (error) {
+        toast.error(errorMessage(error));
+      } finally {
+        setSending(false);
+      }
+    })();
+  }
+
+  function handlePhoto(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    void (async () => {
+      setSending(true);
+      try {
+        await sendMessage(id, text, file);
+        setText("");
+      } catch (error) {
+        toast.error(errorMessage(error));
+      } finally {
+        setSending(false);
+      }
+    })();
   }
 
   async function handleOffer(offerId: string, accept: boolean) {
+    if (respondingId) return;
+    setRespondingId(offerId);
     try {
       await respondOffer(offerId, accept);
       toast.success(accept ? "Tawaran diterima. Dana masuk escrow." : "Tawaran ditolak.");
     } catch (error) {
       toast.error(errorMessage(error));
+    } finally {
+      setRespondingId(null);
     }
   }
 
@@ -127,10 +163,19 @@ export function ChatClient() {
               <div className="msg-time">{offer.createdAt}</div>
               {isRequester && offer.status === "pending" ? (
                 <div className="row gap-8 mt-8">
-                  <Button size="sm" onClick={() => handleOffer(offer.id, true)}>
+                  <Button
+                    size="sm"
+                    disabled={respondingId !== null}
+                    onClick={() => handleOffer(offer.id, true)}
+                  >
                     <Icon name="check" /> Terima
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => handleOffer(offer.id, false)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={respondingId !== null}
+                    onClick={() => handleOffer(offer.id, false)}
+                  >
                     <Icon name="x" /> Tolak
                   </Button>
                 </div>
@@ -144,16 +189,29 @@ export function ChatClient() {
               <Icon name="message" />
             </div>
             <h3>Mulai percakapan</h3>
-            <p>Sapa {job.poster.name} dan konfirmasi detail pekerjaan di sini.</p>
+            <p>Sapa {otherName} dan konfirmasi detail pekerjaan di sini.</p>
           </div>
         ) : (
           messages.map((message) => (
             <div key={message.id} className={`msg${message.from === "me" ? " msg--me" : ""}`}>
               <Avatar size="sm" variant={message.from === "me" ? "teal" : "gold"}>
-                {message.from === "me" ? state.profile.initials : job.poster.initials}
+                {message.from === "me" ? state.profile.initials : otherInitials}
               </Avatar>
               <div>
-                <div className="msg-bubble">{message.text}</div>
+                <div className="msg-bubble">
+                  {message.imageUrl ? (
+                    <img
+                      src={message.imageUrl}
+                      alt="Foto chat"
+                      style={{ maxWidth: 220, borderRadius: 10, display: "block" }}
+                    />
+                  ) : null}
+                  {message.text ? (
+                    <span style={{ display: message.imageUrl ? "block" : undefined }}>
+                      {message.text}
+                    </span>
+                  ) : null}
+                </div>
                 <div className="msg-time">{message.time}</div>
               </div>
             </div>
@@ -163,11 +221,13 @@ export function ChatClient() {
       </div>
 
       <form className="chat-composer mt-12" onSubmit={submit}>
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={handlePhoto} />
         <button
           type="button"
           className="icon-btn icon-btn--plain"
           aria-label="Kirim foto"
-          onClick={() => toast.info("Ambil foto dari kamera (demo).")}
+          disabled={sending}
+          onClick={() => fileRef.current?.click()}
         >
           <Icon name="camera" />
         </button>
@@ -179,7 +239,12 @@ export function ChatClient() {
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
-        <Button type="submit" size="icon" aria-label="Kirim pesan" disabled={!text.trim()}>
+        <Button
+          type="submit"
+          size="icon"
+          aria-label="Kirim pesan"
+          disabled={!text.trim() || sending}
+        >
           <Icon name="send" />
         </Button>
       </form>
@@ -287,14 +352,11 @@ export function ChatClient() {
             </div>
           </div>
         </div>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Laporkan"
-          onClick={() => toast.info("Laporan dibuka. Pilih alasan yang sesuai.")}
-        >
-          <Icon name="flag" />
-        </button>
+        <SafetyActions
+          jobId={id}
+          otherUserId={isRequester ? job.solverId : job.requesterId}
+          otherName={otherName}
+        />
       </div>
 
       <Stepper compact steps={stepsFor({ ...job, status })} />
@@ -341,7 +403,9 @@ export function ChatClient() {
                 <div className="strong" style={{ fontSize: 14 }}>
                   {job.title}
                 </div>
-                <div className="tiny">{job.poster.name} • Silver</div>
+                <div className="tiny">
+                  {otherName} • {isRequester ? "Solver" : "Requester"}
+                </div>
               </div>
             </div>
             <div className="detail-price mt-12">
