@@ -13,7 +13,7 @@ const TX_ICON: Record<string, string> = {
   fee: "payments",
 };
 
-export function DompetClient() {
+export function DompetClient({ demoMode = true }: { demoMode?: boolean }) {
   const { state, topup, redeem, withdraw } = useDemo();
   const [redeeming, setRedeeming] = useState(false);
   const [showWithdraw, setShowWithdraw] = useState(false);
@@ -70,7 +70,7 @@ export function DompetClient() {
           <div className="topbar-sub">Saldo, poin, dan riwayat transaksi</div>
         </div>
         <Badge variant="info" icon="bolt">
-          Mode Simulasi
+          {demoMode ? "Mode Simulasi" : "Saldo & Poin"}
         </Badge>
       </div>
 
@@ -85,16 +85,18 @@ export function DompetClient() {
               <Icon name="lock" /> Dalam escrow: {formatRupiah(state.escrow)}
             </div>
             <div className="row gap-8 mt-16">
-              <Button
-                variant="white"
-                size="sm"
-                onClick={() => {
-                  topup(50_000);
-                  toast.success("Top up demo Rp50.000 berhasil.");
-                }}
-              >
-                <Icon name="plus" /> Top-up Demo
-              </Button>
+              {demoMode ? (
+                <Button
+                  variant="white"
+                  size="sm"
+                  onClick={() => {
+                    topup(50_000);
+                    toast.success("Top up demo Rp50.000 berhasil.");
+                  }}
+                >
+                  <Icon name="plus" /> Top-up Demo
+                </Button>
+              ) : null}
               <Button
                 variant="outline"
                 size="sm"
