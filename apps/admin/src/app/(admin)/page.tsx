@@ -16,8 +16,8 @@ export default function AdminPage() {
           <div>
             <h2 className="strong">Panel dasar siap</h2>
             <p className="tiny mt-4">
-              Autentikasi admin, data, dan tindakan operasional akan ditambahkan pada fase
-              berikutnya.
+              Akses panel dilindungi login admin dan verifikasi MFA. Fitur operasional akan
+              ditambahkan bertahap.
             </p>
           </div>
         </div>

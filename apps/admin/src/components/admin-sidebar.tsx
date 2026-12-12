@@ -42,9 +42,7 @@ export function AdminSidebar() {
           <NavigationItems />
         </nav>
         <div className="col gap-8" style={{ marginTop: "auto" }}>
-          <p className="tiny">
-            Fitur admin akan diaktifkan bertahap setelah akses dan keamanan disiapkan.
-          </p>
+          <p className="tiny">Akses panel dibatasi untuk admin dengan sesi MFA terverifikasi.</p>
         </div>
       </aside>
       <nav className="admin-nav" aria-label="Navigasi admin">
