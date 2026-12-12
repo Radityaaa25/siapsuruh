@@ -28,7 +28,7 @@ async function photoToDataUrl(file: File) {
   return canvas.toDataURL("image/jpeg", 0.75);
 }
 
-export function PostingClient() {
+export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
   const { state, hydrated, analyze, setDraftText, setDraftPhotos, setDraftPayment, clearDraft } =
     useDemo();
   const { location, setLocation, requestGps } = useUserLocation();
@@ -364,11 +364,13 @@ export function PostingClient() {
           <p className="tiny center">
             Teks akan diperiksa ulang sebelum tayang. Tugas berbahaya tidak akan dipublikasikan.
           </p>
-          <Button asChild variant="ghost" size="sm" block>
-            <Link href="/tugas/baru/kondisi">
-              <Icon name="help" /> Lihat kondisi khusus posting
-            </Link>
-          </Button>
+          {demoMode ? (
+            <Button asChild variant="ghost" size="sm" block>
+              <Link href="/tugas/baru/kondisi">
+                <Icon name="help" /> Lihat kondisi khusus posting
+              </Link>
+            </Button>
+          ) : null}
           {text ? (
             <button
               type="button"

@@ -13,9 +13,37 @@ const TX_ICON: Record<string, string> = {
   fee: "payments",
 };
 
-export function DompetClient() {
-  const { state, topup, redeem } = useDemo();
+export function DompetClient({ demoMode = true }: { demoMode?: boolean }) {
+  const { state, topup, redeem, withdraw } = useDemo();
   const [redeeming, setRedeeming] = useState(false);
+  const [showWithdraw, setShowWithdraw] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState("50000");
+  const [withdrawing, setWithdrawing] = useState(false);
+
+  const MIN_WITHDRAW = 10_000;
+
+  async function handleWithdraw() {
+    if (withdrawing) return;
+    const amount = Number(withdrawAmount.replace(/\D/g, ""));
+    if (!amount || amount < MIN_WITHDRAW) {
+      toast.info(`Minimal penarikan ${formatRupiah(MIN_WITHDRAW)}.`);
+      return;
+    }
+    if (amount > state.balance) {
+      toast.error("Saldo tidak cukup untuk penarikan ini.");
+      return;
+    }
+    setWithdrawing(true);
+    try {
+      await withdraw(amount);
+      toast.success("Penarikan diajukan. Dana sedang diproses ke rekeningmu.");
+      setShowWithdraw(false);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setWithdrawing(false);
+    }
+  }
 
   async function handleRedeem() {
     if (redeeming) return;
@@ -42,7 +70,7 @@ export function DompetClient() {
           <div className="topbar-sub">Saldo, poin, dan riwayat transaksi</div>
         </div>
         <Badge variant="info" icon="bolt">
-          Mode Simulasi
+          {demoMode ? "Mode Simulasi" : "Saldo & Poin"}
         </Badge>
       </div>
 
@@ -57,27 +85,65 @@ export function DompetClient() {
               <Icon name="lock" /> Dalam escrow: {formatRupiah(state.escrow)}
             </div>
             <div className="row gap-8 mt-16">
-              <Button
-                variant="white"
-                size="sm"
-                onClick={() => {
-                  topup(50_000);
-                  toast.success("Top up demo Rp50.000 berhasil.");
-                }}
-              >
-                <Icon name="plus" /> Top-up Demo
-              </Button>
+              {demoMode ? (
+                <Button
+                  variant="white"
+                  size="sm"
+                  onClick={() => {
+                    topup(50_000);
+                    toast.success("Top up demo Rp50.000 berhasil.");
+                  }}
+                >
+                  <Icon name="plus" /> Top-up Demo
+                </Button>
+              ) : null}
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() =>
-                  toast.info("Penarikan memerlukan autentikasi ulang ≤ 10 menit. (demo)")
-                }
+                onClick={() => setShowWithdraw((value) => !value)}
               >
                 <Icon name="arrow-right" /> Tarik Saldo
               </Button>
             </div>
           </div>
+
+          {showWithdraw ? (
+            <Card className="card--pad">
+              <div className="card-head">
+                <h2>Tarik saldo</h2>
+                <Badge variant="info" icon="wallet">
+                  Min {formatRupiah(MIN_WITHDRAW)}
+                </Badge>
+              </div>
+              <label className="small muted" htmlFor="withdraw-amount">
+                Nominal penarikan
+              </label>
+              <input
+                id="withdraw-amount"
+                className="input mt-8"
+                inputMode="numeric"
+                value={withdrawAmount}
+                onChange={(event) => setWithdrawAmount(event.target.value)}
+                placeholder="50000"
+              />
+              <div className="row--between small mt-8">
+                <span className="muted">Saldo tersedia</span>
+                <strong>{formatRupiah(state.balance)}</strong>
+              </div>
+              <div className="row gap-8 mt-12">
+                <Button variant="ghost" size="sm" onClick={() => setShowWithdraw(false)}>
+                  Batal
+                </Button>
+                <Button size="sm" className="grow" onClick={handleWithdraw} disabled={withdrawing}>
+                  <Icon name="arrow-right" /> {withdrawing ? "Memproses…" : "Ajukan penarikan"}
+                </Button>
+              </div>
+              <p className="tiny mt-8">
+                Dana akan diteruskan ke rekening bank terverifikasi (Midtrans Iris). Pastikan data
+                rekeningmu benar.
+              </p>
+            </Card>
+          ) : null}
 
           {state.creditLimit > 0 || state.creditDebt > 0 || state.codDebt > 0 ? (
             <Card className="card--pad">
