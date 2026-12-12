@@ -1,28 +1,26 @@
 import { Button, Icon, Logo } from "@siapsuruh/ui";
 import Link from "next/link";
 import { AppPreview } from "@/components/app-preview";
-import { HeroHeadline } from "@/components/hero-headline";
+import { JobCards } from "@/components/job-cards";
 import { LandingMotion } from "@/components/landing-motion";
+import { NavMenu } from "@/components/nav-menu";
 import { PlaneIcon } from "@/components/plane-icon";
+import { TypeCycle } from "@/components/type-cycle";
 import { appUrl as app } from "@/lib/url";
 
-const steps = [
-  {
-    number: "01",
-    title: "Tulis kebutuhan",
-    body: "Satu kalimat sudah cukup. Tidak perlu memilih kategori atau mengisi formulir panjang.",
-  },
-  {
-    number: "02",
-    title: "Tinjau hasilnya",
-    body: "Siapsuruh menyusun checklist, estimasi waktu, dan rentang harga. Kamu tetap yang memutuskan.",
-  },
-  {
-    number: "03",
-    title: "Selesaikan, lalu cair",
-    body: "Dana ditahan sejak tugas diambil dan diteruskan setelah pekerjaan dikonfirmasi selesai.",
-  },
+const HEADLINES = [
+  "Bantuan cepat, harga wajar, tanpa drama.",
+  "Tulis satu kalimat. Sisanya kami rapikan.",
+  "Dana aman sampai pekerjaan beres.",
 ] as const;
+
+const navLinks = [
+  { label: "Cara kerja", href: "#cara-kerja" },
+  { label: "Jasa", href: "#jasa" },
+  { label: "Keamanan", href: "#aman" },
+  { label: "Untuk Pengerja", href: "#untuk-pengerja" },
+  { label: "FAQ", href: "#faq" },
+];
 
 const safety = [
   {
@@ -31,7 +29,7 @@ const safety = [
   },
   {
     title: "Dana ditahan sistem",
-    body: "Pembayaran diverifikasi lewat gateway berlisensi. Klien tidak bisa menandai lunas sendiri.",
+    body: "Pembayaran diverifikasi lewat gateway berlisensi. Peminta tidak bisa menandai lunas sendiri.",
   },
   {
     title: "Reputasi dua arah",
@@ -50,7 +48,7 @@ const faqs = [
   },
   {
     q: "Bagaimana cara kerja dana ditahan?",
-    a: "Saat Pengerja mengambil tugas, Requester membayar lewat QRIS, e-wallet, atau virtual account. Dana ditahan oleh sistem dan baru diteruskan setelah pekerjaan dikonfirmasi, atau otomatis setelah batas waktu tanpa respons.",
+    a: "Saat Pengerja mengambil tugas, Peminta membayar lewat QRIS, e-wallet, atau virtual account. Dana ditahan oleh sistem dan baru diteruskan setelah pekerjaan dikonfirmasi, atau otomatis setelah batas waktu tanpa respons.",
   },
   {
     q: "Berapa biaya memakai Siapsuruh?",
@@ -70,10 +68,11 @@ export default function LandingPage() {
         <div className="lp-nav-inner">
           <Logo href="/" />
           <nav className="lp-nav-links" aria-label="Navigasi utama">
-            <a href="#cara-kerja">Cara kerja</a>
-            <a href="#aman">Keamanan</a>
-            <a href="#untuk-pengerja">Untuk Pengerja</a>
-            <a href="#faq">FAQ</a>
+            {navLinks.map((link) => (
+              <a key={link.href} href={link.href}>
+                {link.label}
+              </a>
+            ))}
           </nav>
           <div className="lp-nav-actions">
             <a className="lp-nav-login" href={app("/masuk")}>
@@ -84,16 +83,20 @@ export default function LandingPage() {
                 <span className="btn-label">Mulai posting</span> <PlaneIcon />
               </a>
             </Button>
+            <NavMenu links={navLinks} loginHref={app("/masuk")} />
           </div>
         </div>
       </header>
 
       <main>
-        <section className="lp-hero">
+        <section className="lp-hero" id="hero">
+          <div className="lp-hero-glow" aria-hidden="true" />
           <div className="lp-wrap lp-hero-inner">
             <div className="lp-hero-copy">
               <span className="lp-eyebrow">Marketplace micro-job · Indonesia</span>
-              <HeroHeadline />
+              <h1 className="lp-hero-title">
+                <TypeCycle phrases={HEADLINES} />
+              </h1>
               <p className="lp-hero-lead">
                 Tulis kebutuhanmu dalam satu kalimat. Siapsuruh merapikannya menjadi checklist,
                 estimasi waktu, dan harga yang masuk akal—lalu menghubungkanmu dengan Pengerja
@@ -101,7 +104,7 @@ export default function LandingPage() {
               </p>
               <div className="lp-hero-actions">
                 <Button asChild size="lg">
-                  <a href={app("/tugas/baru")} data-magnetic>
+                  <a href={app("/tugas/baru")}>
                     <PlaneIcon /> <span className="btn-label">Posting tugas</span>
                   </a>
                 </Button>
@@ -116,7 +119,48 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <AppPreview />
+            <div className="lp-hero-visual">
+              <div
+                className="lp-blob lp-blob-a"
+                data-parallax
+                data-speed="0.3"
+                aria-hidden="true"
+              />
+              <div
+                className="lp-blob lp-blob-b"
+                data-parallax
+                data-speed="-0.22"
+                aria-hidden="true"
+              />
+              <AppPreview />
+              <div className="lp-float lp-float-a">
+                <span className="lp-float-icon is-green">
+                  <Icon name="shield-check" />
+                </span>
+                <div>
+                  <strong>Dana ditahan</strong>
+                  <small>Rilis setelah beres</small>
+                </div>
+              </div>
+              <div className="lp-float lp-float-b">
+                <span className="lp-float-icon">
+                  <Icon name="map-pin" />
+                </span>
+                <div>
+                  <strong>Pengerja terdekat</strong>
+                  <small>Radius 1–5 km</small>
+                </div>
+              </div>
+              <div className="lp-float lp-float-c">
+                <span className="lp-float-icon is-gold">
+                  <Icon name="check" />
+                </span>
+                <div>
+                  <strong>Beres.</strong>
+                  <small>Upah cair otomatis</small>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="lp-wrap lp-proof">
@@ -133,31 +177,123 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className="lp-section" id="cara-kerja">
+        <section className="lp-how" id="cara-kerja">
+          <div className="lp-how-pin">
+            <div className="lp-wrap">
+              <div className="lp-how-head" data-reveal>
+                <span className="lp-kicker">Cara kerja</span>
+                <h2>Dari satu kalimat, jadi pekerjaan yang jelas.</h2>
+                <p>Gulir untuk melihat tiga langkah. Tanpa formulir panjang.</p>
+              </div>
+
+              <div className="lp-how-track">
+                <article className="lp-how-panel">
+                  <div className="lp-how-copy">
+                    <span className="lp-how-num">01</span>
+                    <h3>Tulis kebutuhan</h3>
+                    <p>
+                      Satu kalimat sudah cukup. Tidak perlu memilih kategori atau mengisi formulir
+                      panjang.
+                    </p>
+                  </div>
+                  <div className="lp-how-card">
+                    <div className="lp-how-card-top">
+                      <span className="lp-how-avatar">K</span>
+                      <span>Kamu</span>
+                    </div>
+                    <p className="lp-how-prompt">
+                      Tolong angkatin kulkas ke lantai 3, sore ini.
+                      <span className="lp-typing-caret" aria-hidden="true" />
+                    </p>
+                    <div className="lp-how-tags">
+                      <span>Angkat barang</span>
+                      <span>±30 menit</span>
+                    </div>
+                  </div>
+                </article>
+
+                <article className="lp-how-panel">
+                  <div className="lp-how-copy">
+                    <span className="lp-how-num">02</span>
+                    <h3>Tinjau hasilnya</h3>
+                    <p>
+                      Siapsuruh menyusun checklist, estimasi waktu, dan rentang harga. Kamu tetap
+                      yang memutuskan.
+                    </p>
+                  </div>
+                  <div className="lp-how-card">
+                    <div className="lp-how-card-top">
+                      <span className="lp-how-ai">
+                        <Icon name="sparkles" /> Dirapikan AI
+                      </span>
+                      <span className="lp-how-badge">Contoh</span>
+                    </div>
+                    <ul className="lp-how-checklist">
+                      <li>
+                        <Icon name="check" /> Naikkan kulkas ke lantai 3
+                      </li>
+                      <li>
+                        <Icon name="check" /> Siapkan troli &amp; tali
+                      </li>
+                      <li>
+                        <Icon name="check" /> Estimasi 30 menit
+                      </li>
+                    </ul>
+                    <div className="lp-how-price">
+                      <span>Rentang harga</span>
+                      <strong>Rp45.000–55.000</strong>
+                    </div>
+                  </div>
+                </article>
+
+                <article className="lp-how-panel">
+                  <div className="lp-how-copy">
+                    <span className="lp-how-num">03</span>
+                    <h3>Selesaikan, lalu cair</h3>
+                    <p>
+                      Dana ditahan sejak tugas diambil dan diteruskan setelah pekerjaan dikonfirmasi
+                      selesai.
+                    </p>
+                  </div>
+                  <div className="lp-how-card">
+                    <div className="lp-how-card-top">
+                      <span>Status dana</span>
+                      <span className="lp-how-badge is-green">Aman</span>
+                    </div>
+                    <div className="lp-how-money">
+                      <span>Ditahan sistem</span>
+                      <strong>Rp50.000</strong>
+                    </div>
+                    <div className="lp-how-flow">
+                      <span className="is-done">Dibayar</span>
+                      <span className="is-done">Ditahan</span>
+                      <span className="is-now">Cair</span>
+                    </div>
+                    <p className="lp-how-note">Tunai (COD) juga tersedia untuk tugas offline.</p>
+                  </div>
+                </article>
+              </div>
+
+              <div className="lp-how-hint" aria-hidden="true">
+                <span /> Gulir
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-section" id="jasa">
           <div className="lp-wrap">
             <div className="lp-section-head" data-reveal>
-              <span className="lp-kicker">Cara kerja</span>
+              <span className="lp-kicker">Jasa</span>
               <div>
-                <h2>Dari satu kalimat, jadi pekerjaan yang jelas.</h2>
+                <h2>Hampir semua tugas kecil, ada Pengerjanya.</h2>
                 <p>
-                  Tanpa formulir panjang dan tawar-menawar melelahkan. Fokus ke pekerjaannya, bukan
-                  ke prosesnya.
+                  Dari angkat barang sampai tugas online. Pilih yang cocok, atau tulis kebutuhanmu
+                  sendiri dalam satu kalimat.
                 </p>
               </div>
             </div>
-
-            <div className="lp-steps" data-stagger>
-              {steps.map((step) => (
-                <article className="lp-step" key={step.number}>
-                  <div className="lp-step-top">
-                    <span className="lp-step-num">{step.number}</span>
-                    <Icon name="arrow-right" className="lp-step-arrow" />
-                  </div>
-                  <h3>{step.title}</h3>
-                  <p>{step.body}</p>
-                </article>
-              ))}
-            </div>
+            <JobCards />
           </div>
         </section>
 
@@ -189,7 +325,7 @@ export default function LandingPage() {
                 ))}
               </div>
 
-              <div className="lp-receipt" data-reveal>
+              <div className="lp-receipt" data-reveal data-parallax data-speed="0.12">
                 <div className="lp-receipt-head">
                   <span>Rincian dana</span>
                   <span>#SP-4821</span>
@@ -259,7 +395,7 @@ export default function LandingPage() {
               </Button>
             </div>
 
-            <div className="lp-earn" data-reveal>
+            <div className="lp-earn" data-reveal data-parallax data-speed="-0.1">
               <div className="lp-earn-head">
                 <div className="lp-earn-user">
                   <span className="lp-avatar">RN</span>
@@ -271,17 +407,25 @@ export default function LandingPage() {
                 <span className="lp-earn-status">Aktif</span>
               </div>
               <div className="lp-earn-total">
-                <span>Penghasilan minggu ini</span>
-                <strong>Rp285.000</strong>
+                <span>
+                  Penghasilan minggu ini <em className="lp-contoh">Contoh</em>
+                </span>
+                <strong data-count="285000" data-prefix="Rp">
+                  Rp285.000
+                </strong>
               </div>
               <div className="lp-earn-rows" data-stagger>
                 <div className="lp-earn-row">
                   <span>Angkat kulkas · selesai</span>
-                  <strong>+Rp50.000</strong>
+                  <strong data-count="50000" data-prefix="+Rp">
+                    +Rp50.000
+                  </strong>
                 </div>
                 <div className="lp-earn-row">
                   <span>Antri resep apotek</span>
-                  <strong>+Rp35.000</strong>
+                  <strong data-count="35000" data-prefix="+Rp">
+                    +Rp35.000
+                  </strong>
                 </div>
                 <div className="lp-earn-row">
                   <span>Bonus reputasi</span>
@@ -294,7 +438,7 @@ export default function LandingPage() {
 
         <section className="lp-section" id="faq">
           <div className="lp-wrap lp-faq">
-            <div className="lp-faq-head">
+            <div className="lp-faq-head" data-reveal>
               <span className="lp-kicker">FAQ</span>
               <h2>Masih ada yang bikin ragu?</h2>
               <p>
@@ -316,23 +460,22 @@ export default function LandingPage() {
         </section>
 
         <section className="lp-cta">
-          <div className="lp-wrap">
-            <div className="lp-cta-inner">
-              <div data-reveal>
-                <span className="lp-kicker lp-kicker--light">Mulai hari ini</span>
-                <h2>Mulai dari satu kalimat.</h2>
-                <p>Posting tugas pertamamu, atau ambil tugas yang ada di sekitarmu.</p>
-              </div>
-              <div className="lp-cta-actions">
-                <Button asChild variant="white" size="lg">
-                  <a href={app("/tugas/baru")} data-magnetic>
-                    <span className="btn-label">Posting tugas</span> <PlaneIcon />
-                  </a>
-                </Button>
-                <a className="lp-cta-link" href={app("/beranda")}>
-                  Cari tugas
+          <div className="lp-cta-glow" aria-hidden="true" />
+          <div className="lp-wrap lp-cta-inner">
+            <div data-reveal data-parallax data-speed="0.1">
+              <span className="lp-kicker lp-kicker--light">Mulai hari ini</span>
+              <h2>Mulai dari satu kalimat.</h2>
+              <p>Posting tugas pertamamu, atau ambil tugas yang ada di sekitarmu.</p>
+            </div>
+            <div className="lp-cta-actions" data-reveal>
+              <Button asChild variant="white" size="lg">
+                <a href={app("/tugas/baru")}>
+                  <span className="btn-label">Posting tugas</span> <PlaneIcon />
                 </a>
-              </div>
+              </Button>
+              <a className="lp-cta-link" href={app("/beranda")}>
+                Cari tugas
+              </a>
             </div>
           </div>
         </section>
