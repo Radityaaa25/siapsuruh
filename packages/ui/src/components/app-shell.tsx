@@ -44,6 +44,7 @@ export function AppShell({
   balance = "Rp120.000",
   points = 480,
   unread = 3,
+  taskCount = 0,
   noBottom = false,
   onSignOut,
 }: {
@@ -53,6 +54,7 @@ export function AppShell({
   balance?: string;
   points?: number;
   unread?: number;
+  taskCount?: number;
   noBottom?: boolean;
   onSignOut?: () => void;
 }) {
@@ -79,7 +81,9 @@ export function AppShell({
               >
                 <Icon name={item.icon} />
                 <span>{item.label}</span>
-                {item.href === "/tugasku" ? <span className="nav-badge">2</span> : null}
+                {item.href === "/tugasku" && taskCount > 0 ? (
+                  <span className="nav-badge">{taskCount}</span>
+                ) : null}
               </Link>
             ))}
             <Link
@@ -167,6 +171,9 @@ export function AppShell({
               >
                 <Icon name={item.icon} />
                 <span>{item.label}</span>
+                {item.href === "/tugasku" && taskCount > 0 ? (
+                  <span className="bnav-badge">{taskCount}</span>
+                ) : null}
               </Link>
             ),
           )}

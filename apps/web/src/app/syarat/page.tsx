@@ -27,7 +27,9 @@ export default function SyaratPage() {
         <Badge variant="gold" icon="scale">
           Ketentuan
         </Badge>
-        <h1 style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.6px", marginTop: 12 }}>
+        <h1
+          style={{ fontSize: "1.875rem", fontWeight: 800, letterSpacing: "-0.6px", marginTop: 12 }}
+        >
           Syarat Layanan
         </h1>
         <p className="mt-8">

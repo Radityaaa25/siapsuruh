@@ -82,7 +82,7 @@ export default function IzinPage() {
             <span className="empty-icon" style={{ margin: "0 auto 8px" }}>
               <Icon name="my-location" />
             </span>
-            <h1 style={{ fontSize: 21 }}>Kenapa kami butuh lokasimu?</h1>
+            <h1 style={{ fontSize: "1.3125rem" }}>Kenapa kami butuh lokasimu?</h1>
             <p className="muted small mt-8" style={{ maxWidth: 360, margin: "8px auto 0" }}>
               Lokasi membuat tugas terdekat lebih relevan dan check-in lebih mudah. Kamu tetap
               memegang kendali.
@@ -115,7 +115,7 @@ export default function IzinPage() {
                     <Icon name={icon} />
                   </span>
                   <div>
-                    <div className="strong" style={{ fontSize: 14.5 }}>
+                    <div className="strong" style={{ fontSize: "0.9062rem" }}>
                       {title}
                     </div>
                     <p className="tiny mt-4">{body}</p>
@@ -151,7 +151,7 @@ export default function IzinPage() {
                 <Icon name="location-off" />
               </span>
               <div>
-                <h1 style={{ fontSize: 18 }}>Izin lokasi diblokir</h1>
+                <h1 style={{ fontSize: "1.125rem" }}>Izin lokasi diblokir</h1>
                 <p className="small muted mt-4">
                   Ikuti langkah singkat ini untuk mengaktifkan kembali di browser kamu.
                 </p>
@@ -168,7 +168,7 @@ export default function IzinPage() {
               <li className="card card--pad row gap-12 row--top" key={step}>
                 <span
                   className="step-num"
-                  style={{ margin: 0, width: 32, height: 32, fontSize: 14, flex: "none" }}
+                  style={{ margin: 0, width: 32, height: 32, fontSize: "0.875rem", flex: "none" }}
                 >
                   {index + 1}
                 </span>

@@ -35,7 +35,7 @@ export function ChatListClient() {
           <Link className="icon-btn" href="/beranda" aria-label="Kembali">
             <Icon name="arrow-left" />
           </Link>
-          <div className="topbar-title" style={{ fontSize: 18 }}>
+          <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
             Chat
           </div>
         </div>

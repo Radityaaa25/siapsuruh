@@ -311,6 +311,8 @@ export const seedState: DemoState = {
     completed: 22,
     level: "Silver",
     verified: true,
+    phoneVerified: true,
+    identityStatus: "verified",
     skills: ["Angkat Ringan", "Antri & Belanja", "Desain Canva"],
     completionRate: 96,
     pointsToNext: "Gold · 12 tugas lagi",

@@ -1,6 +1,6 @@
 "use client";
 
-import { Avatar, Badge, Button, Card, Icon } from "@siapsuruh/ui";
+import { Avatar, Badge, Button, Card, Icon, Input } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -34,10 +34,23 @@ const SAMPLE_REVIEWS: Review[] = [
 ];
 
 export function ProfilClient() {
-  const { state, resetDemo, updateProfile, uploadAvatar, startIdentityVerification } = useDemo();
+  const {
+    state,
+    userId,
+    resetDemo,
+    updateProfile,
+    uploadAvatar,
+    startIdentityVerification,
+    completeDemoPhone,
+  } = useDemo();
   const router = useRouter();
   const [largeText, setLargeText] = useState(false);
   const [notifications, setNotifications] = useState(true);
+  const [phoneStep, setPhoneStep] = useState<"idle" | "code">("idle");
+  const [phoneCode, setPhoneCode] = useState("");
+  const [phoneBusy, setPhoneBusy] = useState(false);
+  const [email, setEmail] = useState<string | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(state.profile.name);
   const [bio, setBio] = useState(state.profile.bio);
@@ -52,6 +65,39 @@ export function ProfilClient() {
       editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, [editing]);
+
+  useEffect(() => {
+    try {
+      const savedText = window.localStorage.getItem("siapsuruh:text-large") === "1";
+      const savedNotify = window.localStorage.getItem("siapsuruh:notifications") !== "0";
+      setLargeText(savedText);
+      setNotifications(savedNotify);
+      document.documentElement.classList.toggle("text-lg-root", savedText);
+    } catch {
+      // Preferensi tetap berjalan di memori bila localStorage diblokir.
+    }
+  }, []);
+
+  useEffect(() => {
+    const supabase = getBrowserSupabase();
+    if (!supabase) return;
+    void supabase.auth
+      .getUser()
+      .then(
+        (result: {
+          data: { user: { email?: string | null; email_confirmed_at?: string | null } | null };
+        }) => {
+          setEmail(result.data.user?.email ?? null);
+          setEmailVerified(Boolean(result.data.user?.email_confirmed_at));
+        },
+      );
+  }, []);
+
+  const identityVerified =
+    state.profile.identityStatus === "verified" ||
+    (state.profile.identityStatus === undefined && state.profile.verified);
+  const identityStatus =
+    state.profile.identityStatus ?? (identityVerified ? "verified" : "unverified");
 
   const reviews = state.reviews?.length
     ? state.reviews
@@ -68,17 +114,19 @@ export function ProfilClient() {
   }, [state.profile.skills, state.mine]);
 
   async function shareProfile() {
-    const url = `${window.location.origin}/profil`;
+    const url = `${window.location.origin}/p/${encodeURIComponent(userId)}`;
     const text = `Profil ${state.profile.name} di Siapsuruh — ${state.profile.rating}★`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: "Profil Siapsuruh", text, url }).catch(() => undefined);
-      } else {
-        await navigator.clipboard?.writeText(url);
-        toast.success("Tautan profil disalin.");
+        await navigator.share({ title: "Profil Siapsuruh", text, url });
+        return;
       }
-    } catch {
-      toast.error("Gagal membagikan profil.");
+      if (!navigator.clipboard) throw new Error("Clipboard tidak tersedia.");
+      await navigator.clipboard.writeText(url);
+      toast.success("Tautan profil disalin.");
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      toast.error(error instanceof Error ? error.message : "Gagal membagikan profil.");
     }
   }
 
@@ -140,6 +188,69 @@ export function ProfilClient() {
       toast.error(error instanceof Error ? error.message : "Gagal memulai verifikasi.");
       setVerifying(false);
     }
+  }
+
+  function setTextSize(large: boolean) {
+    setLargeText(large);
+    document.documentElement.classList.toggle("text-lg-root", large);
+    try {
+      window.localStorage.setItem("siapsuruh:text-large", large ? "1" : "0");
+    } catch {
+      // Abaikan bila penyimpanan diblokir.
+    }
+  }
+
+  async function toggleNotifications() {
+    const next = !notifications;
+    if (next && typeof Notification !== "undefined" && Notification.permission === "default") {
+      try {
+        const permission = await Notification.requestPermission();
+        if (permission === "denied") {
+          toast.info("Izin browser ditolak. Preferensi in-app tetap diaktifkan.");
+        }
+      } catch {
+        // Browser lama bisa melempar error; preferensi in-app tetap disimpan.
+      }
+    }
+    setNotifications(next);
+    try {
+      window.localStorage.setItem("siapsuruh:notifications", next ? "1" : "0");
+    } catch {
+      // Abaikan bila penyimpanan diblokir.
+    }
+    toast.success(next ? "Notifikasi diaktifkan." : "Notifikasi dimatikan.");
+  }
+
+  async function verifyPhone() {
+    if (phoneCode.trim() !== "246810") {
+      toast.error("Kode OTP salah. Gunakan kode demo 246810.");
+      return;
+    }
+    setPhoneBusy(true);
+    try {
+      await completeDemoPhone();
+      toast.success("Nomor telepon terverifikasi.");
+      setPhoneStep("idle");
+      setPhoneCode("");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Gagal memverifikasi telepon.");
+    } finally {
+      setPhoneBusy(false);
+    }
+  }
+
+  async function resendEmailVerification() {
+    const supabase = getBrowserSupabase();
+    if (!supabase || !email) {
+      toast.error("Email belum tersedia.");
+      return;
+    }
+    const { error } = await supabase.auth.resend({ type: "signup", email });
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success("Tautan verifikasi email dikirim. Cek inbox dan spam.");
   }
 
   async function signOut() {
@@ -234,7 +345,7 @@ export function ProfilClient() {
                 <Badge variant="silver" icon="star-fill">
                   {state.profile.level}
                 </Badge>
-                {state.profile.verified ? (
+                {identityVerified ? (
                   <Badge variant="success" icon="check-circle">
                     Terverifikasi
                   </Badge>
@@ -413,7 +524,7 @@ export function ProfilClient() {
                       </Avatar>
                       <div className="grow">
                         <div className="row--between">
-                          <span className="strong" style={{ fontSize: 13.5 }}>
+                          <span className="strong" style={{ fontSize: "0.8438rem" }}>
                             {review.reviewerName}
                           </span>
                           <span className="rating-inline">
@@ -441,10 +552,10 @@ export function ProfilClient() {
             <div className="card-head">
               <h2>Verifikasi &amp; kepercayaan</h2>
               <Badge
-                variant={state.profile.verified ? "success" : "outline"}
-                icon={state.profile.verified ? "check-circle" : "gpp-maybe"}
+                variant={identityVerified ? "success" : "outline"}
+                icon={identityVerified ? "check-circle" : "gpp-maybe"}
               >
-                {state.profile.verified ? "Terverifikasi" : "Belum"}
+                {identityVerified ? "Terverifikasi" : "Belum"}
               </Badge>
             </div>
             <p className="small muted">
@@ -463,16 +574,52 @@ export function ProfilClient() {
               </div>
               {state.profile.phoneVerified ? (
                 <Badge variant="success">Aktif</Badge>
-              ) : (
+              ) : isSupabaseConfigured() ? (
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => toast.info("Verifikasi telepon segera hadir.")}
+                  onClick={() =>
+                    toast.info(
+                      "Verifikasi telepon butuh penyedia SMS. Untuk sekarang, verifikasi email di Pengaturan.",
+                    )
+                  }
                 >
+                  Info
+                </Button>
+              ) : phoneStep === "idle" ? (
+                <Button variant="ghost" size="sm" onClick={() => setPhoneStep("code")}>
                   Verifikasi
+                </Button>
+              ) : (
+                <Button variant="ghost" size="sm" onClick={() => setPhoneStep("idle")}>
+                  Batal
                 </Button>
               )}
             </div>
+            {phoneStep === "code" ? (
+              <div className="notice notice--info" style={{ marginBottom: 12 }}>
+                <Icon name="shield-check" />
+                <div className="grow">
+                  <div className="s-title">Kode OTP demo: 246810</div>
+                  <div className="row gap-8 mt-8">
+                    <Input
+                      value={phoneCode}
+                      onChange={(event) => setPhoneCode(event.target.value)}
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="6 digit"
+                      aria-label="Kode OTP telepon"
+                    />
+                    <Button size="sm" onClick={verifyPhone} disabled={phoneBusy}>
+                      {phoneBusy ? "Memproses…" : "Verifikasi"}
+                    </Button>
+                  </div>
+                  <div className="tiny muted mt-4">
+                    Mode demo menampilkan kode di layar. Produksi memakai SMS provider.
+                  </div>
+                </div>
+              </div>
+            ) : null}
             <div className="setting-row">
               <span className="s-ico">
                 <Icon name="user" />
@@ -480,17 +627,19 @@ export function ProfilClient() {
               <div className="grow">
                 <div className="s-title">Identitas (KTP)</div>
                 <div className="s-sub">
-                  {state.profile.identityStatus === "verified"
+                  {identityStatus === "verified"
                     ? "Terverifikasi"
-                    : state.profile.identityStatus === "pending"
+                    : identityStatus === "pending"
                       ? "Sedang ditinjau"
-                      : state.profile.identityStatus === "rejected"
+                      : identityStatus === "rejected"
                         ? "Ditolak, coba lagi"
                         : "Belum diverifikasi"}
                 </div>
               </div>
-              {state.profile.identityStatus === "verified" ? (
+              {identityStatus === "verified" ? (
                 <Badge variant="success">Aktif</Badge>
+              ) : identityStatus === "pending" ? (
+                <Badge variant="warning">Ditinjau</Badge>
               ) : (
                 <Button variant="ghost" size="sm" onClick={startVerification} disabled={verifying}>
                   {verifying ? "Memuat…" : "Mulai"}
@@ -515,22 +664,16 @@ export function ProfilClient() {
                 <button
                   type="button"
                   className={largeText ? "" : "is-active"}
-                  style={{ minHeight: 32, padding: "0 10px", fontSize: 12 }}
-                  onClick={() => {
-                    setLargeText(false);
-                    document.documentElement.classList.remove("text-lg-root");
-                  }}
+                  style={{ minHeight: 32, padding: "0 10px", fontSize: "0.75rem" }}
+                  onClick={() => setTextSize(false)}
                 >
                   Normal
                 </button>
                 <button
                   type="button"
                   className={largeText ? "is-active" : ""}
-                  style={{ minHeight: 32, padding: "0 10px", fontSize: 12 }}
-                  onClick={() => {
-                    setLargeText(true);
-                    document.documentElement.classList.add("text-lg-root");
-                  }}
+                  style={{ minHeight: 32, padding: "0 10px", fontSize: "0.75rem" }}
+                  onClick={() => setTextSize(true)}
                 >
                   Besar
                 </button>
@@ -550,13 +693,30 @@ export function ProfilClient() {
                 role="switch"
                 aria-label="Notifikasi tugas terdekat"
                 aria-checked={notifications}
-                onClick={() => {
-                  setNotifications((value) => !value);
-                  toast.success(notifications ? "Notifikasi dimatikan." : "Notifikasi diaktifkan.");
-                }}
+                onClick={toggleNotifications}
               />
             </div>
-            <div className="setting-row">
+            {email ? (
+              <div className="setting-row">
+                <span className="s-ico">
+                  <Icon name="mail" />
+                </span>
+                <div className="grow">
+                  <div className="s-title">Email</div>
+                  <div className="s-sub">
+                    {emailVerified ? `${email} · Terverifikasi` : `${email} · Belum terverifikasi`}
+                  </div>
+                </div>
+                {emailVerified ? (
+                  <Badge variant="success">Aktif</Badge>
+                ) : (
+                  <Button variant="ghost" size="sm" onClick={resendEmailVerification}>
+                    Kirim ulang
+                  </Button>
+                )}
+              </div>
+            ) : null}
+            <Link href="/kebijakan-privasi" className="setting-row">
               <span className="s-ico">
                 <Icon name="lock" />
               </span>
@@ -565,8 +725,8 @@ export function ProfilClient() {
                 <div className="s-sub">Sesi, perangkat, data</div>
               </div>
               <Icon name="chevron-right" className="icon--sm" />
-            </div>
-            <div className="setting-row">
+            </Link>
+            <Link href="/bantuan" className="setting-row">
               <span className="s-ico">
                 <Icon name="help" />
               </span>
@@ -575,7 +735,7 @@ export function ProfilClient() {
                 <div className="s-sub">Panduan &amp; kontak</div>
               </div>
               <Icon name="chevron-right" className="icon--sm" />
-            </div>
+            </Link>
             <div className="setting-row">
               <span className="s-ico">
                 <Icon name="scale" />

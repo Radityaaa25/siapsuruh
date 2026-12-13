@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 
 export function VerifikasiClient() {
-  const { refresh } = useDemo();
+  const { refresh, completeDemoIdentity } = useDemo();
   const router = useRouter();
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -23,9 +23,16 @@ export function VerifikasiClient() {
 
   async function complete() {
     if (!sessionId || sessionId === "demo") {
-      toast.success("Verifikasi demo selesai.");
-      refresh();
-      router.push("/profil");
+      setBusy(true);
+      try {
+        await completeDemoIdentity();
+        toast.success("Identitas demo terverifikasi.");
+        setDone(true);
+        router.push("/profil");
+      } catch (error) {
+        toast.error(errorMessage(error));
+        setBusy(false);
+      }
       return;
     }
     setBusy(true);
@@ -54,7 +61,7 @@ export function VerifikasiClient() {
           <Icon name="arrow-left" />
         </Link>
         <div>
-          <div className="topbar-title" style={{ fontSize: 18 }}>
+          <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
             Verifikasi Identitas
           </div>
           <div className="topbar-sub">Simulasi mode pengembangan</div>
@@ -65,7 +72,7 @@ export function VerifikasiClient() {
         <span className="empty-icon" style={{ margin: "0 auto 8px" }}>
           <Icon name="gpp-maybe" />
         </span>
-        <h1 style={{ fontSize: 21 }}>Verifikasi KTP + wajah</h1>
+        <h1 style={{ fontSize: "1.3125rem" }}>Verifikasi KTP + wajah</h1>
         <p className="muted small mt-8" style={{ maxWidth: 420, margin: "8px auto 0" }}>
           Di mode produksi, halaman ini digantikan vendor eKYC berlisensi (NIK + liveness). Aplikasi
           hanya menyimpan status dan referensi — bukan foto dokumenmu.

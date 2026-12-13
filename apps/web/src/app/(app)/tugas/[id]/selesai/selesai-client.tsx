@@ -111,14 +111,14 @@ export function SelesaiClient() {
         <div className="success-burst">
           <Icon name="check" />
         </div>
-        <h1 style={{ fontSize: 26, marginTop: 18, letterSpacing: "-0.5px" }}>
+        <h1 style={{ fontSize: "1.625rem", marginTop: 18, letterSpacing: "-0.5px" }}>
           {isSolver ? "Pembayaran cair!" : "Tugas selesai!"}
         </h1>
         <div className="row gap-8 mt-8" style={{ justifyContent: "center" }}>
           {isSolver ? (
             <>
               <span className="payout-pill">+{formatRupiah(job.price)}</span>
-              <span className="points-pill" style={{ fontSize: 13, padding: "4px 10px" }}>
+              <span className="points-pill" style={{ fontSize: "0.8125rem", padding: "4px 10px" }}>
                 <Icon name="star-fill" /> +{job.points} poin
               </span>
             </>
@@ -135,7 +135,7 @@ export function SelesaiClient() {
 
       <div className="grid-2--even mt-20">
         <Card className="card--pad">
-          <h2 style={{ fontSize: 16 }}>Bagaimana kerja sama dengan {otherName}?</h2>
+          <h2 style={{ fontSize: "1rem" }}>Bagaimana kerja sama dengan {otherName}?</h2>
           <p className="tiny mt-4">Beri penilaian jujur untuk membantu komunitas.</p>
           <fieldset
             className="rating-stars mt-8"
@@ -174,7 +174,7 @@ export function SelesaiClient() {
               <span className="char-count">{comment.length}/280</span>
             </div>
           </div>
-          <div className="notice notice--info mt-12" style={{ fontSize: 12.5 }}>
+          <div className="notice notice--info mt-12" style={{ fontSize: "0.7812rem" }}>
             <Icon name="eye" />
             <span>
               Rating tampil setelah kedua pihak mengisi atau 72 jam. Ini menjaga penilaian tetap
@@ -197,7 +197,7 @@ export function SelesaiClient() {
                 <Icon name={CATEGORY_ICON[job.category] ?? "package"} />
               </span>
               <div>
-                <div className="strong" style={{ fontSize: 14 }}>
+                <div className="strong" style={{ fontSize: "0.875rem" }}>
                   {job.title}
                 </div>
                 <div className="tiny">{otherName} • hari ini</div>
@@ -222,7 +222,7 @@ export function SelesaiClient() {
               <span style={{ color: "var(--tier-gold)" }}>
                 <Icon name="star-fill" />
               </span>
-              <span className="strong" style={{ fontSize: 14 }}>
+              <span className="strong" style={{ fontSize: "0.875rem" }}>
                 Poin makin dekat
               </span>
             </div>
@@ -241,7 +241,7 @@ export function SelesaiClient() {
               <span style={{ color: "var(--primary-ink)" }}>
                 <Icon name="share" />
               </span>
-              <span className="strong" style={{ fontSize: 14 }}>
+              <span className="strong" style={{ fontSize: "0.875rem" }}>
                 Ajak teman
               </span>
             </div>

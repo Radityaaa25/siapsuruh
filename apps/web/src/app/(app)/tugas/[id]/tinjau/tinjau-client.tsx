@@ -108,7 +108,7 @@ export function TinjauClient() {
             <Icon name="arrow-left" />
           </Link>
           <div>
-            <div className="topbar-title" style={{ fontSize: 18 }}>
+            <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
               Tinjau Bukti Tugas
             </div>
             <div className="topbar-sub">Periksa sebelum dana dicairkan</div>
@@ -142,7 +142,7 @@ export function TinjauClient() {
         <div className="row--between mb-12">
           <div className="row gap-8">
             <Avatar>{proofInitials}</Avatar>
-            <span className="strong" style={{ fontSize: 14 }}>
+            <span className="strong" style={{ fontSize: "0.875rem" }}>
               Bukti dari {proofAuthor}
             </span>
           </div>
@@ -223,7 +223,7 @@ export function TinjauClient() {
               <Icon name="payments" />
             </span>
             <div>
-              <div className="strong" style={{ fontSize: 14 }}>
+              <div className="strong" style={{ fontSize: "0.875rem" }}>
                 {formatRupiah(job.price)}{" "}
                 {completed ? "sudah dicairkan" : "akan dicairkan ke Solver"}
               </div>

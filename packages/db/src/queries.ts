@@ -212,7 +212,7 @@ export async function listProofs(client: SupabaseClient, jobIds: string[]) {
     unwrap(
       await client
         .from("job_proofs")
-        .select("job_id,storage_path,file_name,stop_id")
+        .select("job_id,uploader_id,kind,storage_path,file_name,stop_id")
         .in("job_id", jobIds)
         .order("created_at", { ascending: true })
         .limit(200)

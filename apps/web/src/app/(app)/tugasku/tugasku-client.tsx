@@ -210,7 +210,7 @@ export function TugaskuClient() {
                           <Icon name="check-circle" />
                         </span>
                         <div>
-                          <div className="strong" style={{ fontSize: 14 }}>
+                          <div className="strong" style={{ fontSize: "0.875rem" }}>
                             {job.title}
                           </div>
                           <div className="tiny">
@@ -332,7 +332,7 @@ export function TugaskuClient() {
                   <span style={{ color: "var(--primary-ink)" }}>
                     <Icon name="help" />
                   </span>
-                  <span className="strong" style={{ fontSize: 14 }}>
+                  <span className="strong" style={{ fontSize: "0.875rem" }}>
                     Butuh bantuan?
                   </span>
                 </div>
@@ -360,7 +360,7 @@ export function TugaskuClient() {
             onClick={(event) => event.stopPropagation()}
           >
             <div className="row--between mb-8">
-              <h2 id="cancel-title" style={{ fontSize: 19 }}>
+              <h2 id="cancel-title" style={{ fontSize: "1.1875rem" }}>
                 Batalkan Tugas?
               </h2>
               <button
@@ -393,7 +393,7 @@ export function TugaskuClient() {
                 </span>
               </div>
             </div>
-            <div className="notice notice--warning mt-16" style={{ fontSize: 12.5 }}>
+            <div className="notice notice--warning mt-16" style={{ fontSize: "0.7812rem" }}>
               <Icon name="info" />
               <span>
                 Pembatalan berulang dapat menurunkan reputasi akun dan memicu pembatasan sementara.
