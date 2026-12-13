@@ -221,6 +221,22 @@ export const AdminResolveDisputeInput = z
   });
 export type AdminResolveDisputeInput = z.infer<typeof AdminResolveDisputeInput>;
 
+export const AdminReportId = z.string().uuid();
+
+export const AdminUpdateReportInput = z.discriminatedUnion("source", [
+  z.object({
+    source: z.literal("report"),
+    reportId: z.string().uuid(),
+    status: z.enum(["open", "reviewing", "actioned", "dismissed"]),
+  }),
+  z.object({
+    source: z.literal("job_report"),
+    reportId: z.string().uuid(),
+    status: z.enum(["open", "reviewing", "resolved", "dismissed"]),
+  }),
+]);
+export type AdminUpdateReportInput = z.infer<typeof AdminUpdateReportInput>;
+
 export const DisputeInput = z.object({
   jobId: z.string().min(1),
   reason: z.enum([
