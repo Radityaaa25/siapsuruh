@@ -2,6 +2,7 @@ import { Badge, Card, Icon } from "@siapsuruh/ui";
 import { AdminReviewCursor } from "@siapsuruh/validators";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { AdminQueueRealtimeRefresh } from "@/components/admin-queue-realtime-refresh";
 import { AdminReviewForm } from "@/components/admin-review-form";
 import { getAdminServerSupabase } from "@/lib/supabase/server";
 
@@ -111,7 +112,11 @@ export default async function AdminPage({ searchParams }: ReviewPageProps) {
     );
   }
 
-  const { data: queue, error: queueError } = await queueQuery;
+  const [queueResult, dashboardResult] = await Promise.all([
+    queueQuery,
+    supabase.rpc("admin_dashboard_stats"),
+  ]);
+  const { data: queue, error: queueError } = queueResult;
   if (queueError) {
     return (
       <>
@@ -120,6 +125,13 @@ export default async function AdminPage({ searchParams }: ReviewPageProps) {
       </>
     );
   }
+
+  const dashboardStats = dashboardResult.data?.[0] ?? null;
+  const dashboardError = dashboardResult.error
+    ? `Statistik dashboard gagal dimuat: ${dashboardResult.error.message}`
+    : dashboardStats
+      ? null
+      : "Statistik dashboard tidak tersedia.";
 
   const hasMore = queue.length > PAGE_SIZE;
   const jobs = queue.slice(0, PAGE_SIZE);
@@ -177,6 +189,7 @@ export default async function AdminPage({ searchParams }: ReviewPageProps) {
 
   return (
     <>
+      <AdminQueueRealtimeRefresh queue="review" />
       <div className="row--between" style={{ alignItems: "flex-start" }}>
         <div>
           <h1 className="admin-title">Review &amp; Moderasi</h1>
@@ -188,6 +201,54 @@ export default async function AdminPage({ searchParams }: ReviewPageProps) {
       </div>
 
       <ReviewNotice status={notice} />
+
+      {dashboardStats ? (
+        <div className="grid-2--even mt-20">
+          <Card className="card--pad">
+            <div className="row--between">
+              <span className="label">Menunggu review</span>
+              <Icon name="edit-note" />
+            </div>
+            <div className="strong mt-8" style={{ fontSize: 24 }}>
+              {dashboardStats.pending_review_jobs.toLocaleString("id-ID")}
+            </div>
+          </Card>
+          <Card className="card--pad">
+            <div className="row--between">
+              <span className="label">Sengketa terbuka</span>
+              <Icon name="gavel" />
+            </div>
+            <div className="strong mt-8" style={{ fontSize: 24 }}>
+              {dashboardStats.open_disputes.toLocaleString("id-ID")}
+            </div>
+          </Card>
+          <Card className="card--pad">
+            <div className="row--between">
+              <span className="label">Laporan hari ini (WIB)</span>
+              <Icon name="bar-chart" />
+            </div>
+            <div className="strong mt-8" style={{ fontSize: 24 }}>
+              {dashboardStats.reports_today.toLocaleString("id-ID")}
+            </div>
+          </Card>
+          <Card className="card--pad">
+            <div className="row--between">
+              <span className="label">Ketidaksesuaian saldo</span>
+              <Icon name="wallet" />
+            </div>
+            <div className="row gap-8 mt-8">
+              <div className="strong" style={{ fontSize: 24 }}>
+                {dashboardStats.wallet_mismatches.toLocaleString("id-ID")}
+              </div>
+              <Badge variant={dashboardStats.wallet_mismatches === 0 ? "success" : "danger"}>
+                {dashboardStats.wallet_mismatches === 0 ? "Sehat" : "Perlu ditinjau"}
+              </Badge>
+            </div>
+          </Card>
+        </div>
+      ) : (
+        <PageError message={dashboardError ?? "Statistik dashboard tidak tersedia."} />
+      )}
 
       {jobs.length === 0 ? (
         <Card className="card--pad mt-20">

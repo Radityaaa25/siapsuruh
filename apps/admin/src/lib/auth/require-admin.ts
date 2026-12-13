@@ -38,6 +38,7 @@ export async function requireAdminSession() {
 
   return {
     email: user.email ?? null,
+    userId: user.id,
     role: role.role,
     assuranceLevel: assurance.currentLevel,
   };

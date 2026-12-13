@@ -1,6 +1,7 @@
 import { Badge, Card, Icon } from "@siapsuruh/ui";
 import { AdminReportId, AdminReviewCursor, AdminUpdateReportInput } from "@siapsuruh/validators";
 import Link from "next/link";
+import { AdminQueueRealtimeRefresh } from "@/components/admin-queue-realtime-refresh";
 import { AdminReportForm } from "@/components/admin-report-form";
 import { getAdminServerSupabase } from "@/lib/supabase/server";
 
@@ -324,6 +325,7 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
 
   return (
     <>
+      <AdminQueueRealtimeRefresh queue="reports" />
       <div className="row--between" style={{ alignItems: "flex-start" }}>
         <div>
           <h1 className="admin-title">Laporan</h1>

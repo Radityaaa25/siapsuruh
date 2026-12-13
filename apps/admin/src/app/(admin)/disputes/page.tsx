@@ -2,6 +2,7 @@ import { Badge, Card, Icon } from "@siapsuruh/ui";
 import { AdminDisputeId, AdminReviewCursor } from "@siapsuruh/validators";
 import Link from "next/link";
 import { AdminDisputeForm } from "@/components/admin-dispute-form";
+import { AdminQueueRealtimeRefresh } from "@/components/admin-queue-realtime-refresh";
 import { getAdminServerSupabase } from "@/lib/supabase/server";
 
 const PAGE_SIZE = 25;
@@ -270,6 +271,7 @@ export default async function DisputesPage({ searchParams }: DisputesPageProps) 
 
   return (
     <>
+      <AdminQueueRealtimeRefresh queue="disputes" />
       <div className="row--between" style={{ alignItems: "flex-start" }}>
         <div>
           <h1 className="admin-title">Sengketa</h1>

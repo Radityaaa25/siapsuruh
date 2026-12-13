@@ -133,6 +133,16 @@ async function asAuthenticated(id, aal, sql, params = []) {
     await q("reset role");
   }
 }
+async function rowsAsAuthenticated(id, aal, sql, params = []) {
+  await setActor(id, aal);
+  await q("reset role");
+  await q("set role authenticated");
+  try {
+    return (await q(sql, params)).rows;
+  } finally {
+    await q("reset role");
+  }
+}
 async function addProof(jobId, solverId) {
   await q(
     "insert into public.job_proofs (job_id, uploader_id, kind, storage_path) values ($1, $2, 'photo', $3)",
@@ -359,6 +369,21 @@ async function main() {
     denied = error.message.includes("JJ403 ADMIN_ONLY");
   }
   assert("aal1 admin denied", denied, true);
+  let nonAdminDisputeDenied = "";
+  try {
+    await asAuthenticated(requester, "aal2", "select public.resolve_dispute($1, $2, $3)", [
+      dispute.id,
+      "split",
+      50,
+    ]);
+  } catch (error) {
+    nonAdminDisputeDenied = error.message;
+  }
+  assert(
+    "dispute resolution denied to non-admin",
+    nonAdminDisputeDenied.includes("JJ403 ADMIN_ONLY"),
+    true,
+  );
   await setActor(admin, "aal2");
   assert(
     "resolve split",
@@ -1379,6 +1404,31 @@ async function main() {
     "insert into public.identity_sessions (user_id, provider) values ($1, 'smoke') returning id",
     [rejectedIdentityUser],
   );
+  let identityAal1Denied = "";
+  try {
+    await asAuthenticated(admin, "aal1", "select public.admin_review_identity($1, true, null)", [
+      rejectedSession.id,
+    ]);
+  } catch (error) {
+    identityAal1Denied = error.message;
+  }
+  assert("identity review denied at aal1", identityAal1Denied.includes("JJ403 ADMIN_ONLY"), true);
+  let identityNonAdminDenied = "";
+  try {
+    await asAuthenticated(
+      managedUser,
+      "aal2",
+      "select public.admin_review_identity($1, true, null)",
+      [rejectedSession.id],
+    );
+  } catch (error) {
+    identityNonAdminDenied = error.message;
+  }
+  assert(
+    "identity review denied to non-admin",
+    identityNonAdminDenied.includes("JJ403 ADMIN_ONLY"),
+    true,
+  );
   let missingIdentityNote = "";
   try {
     await asAuthenticated(admin, "aal2", "select public.admin_review_identity($1, false, null)", [
@@ -1671,6 +1721,141 @@ async function main() {
     auditMutationDenied = error.message;
   }
   assert("audit log is append-only", auditMutationDenied.includes("append-only"), true);
+
+  // --- admin dashboard stats: only AAL2 admins can read aggregate health metrics
+  let dashboardAal1Denied = "";
+  try {
+    await asAuthenticated(admin, "aal1", "select * from public.admin_dashboard_stats()");
+  } catch (error) {
+    dashboardAal1Denied = error.message;
+  }
+  assert("dashboard stats denied at aal1", dashboardAal1Denied.includes("JJ403 ADMIN_ONLY"), true);
+
+  let dashboardNonAdminDenied = "";
+  try {
+    await asAuthenticated(managedUser, "aal2", "select * from public.admin_dashboard_stats()");
+  } catch (error) {
+    dashboardNonAdminDenied = error.message;
+  }
+  assert(
+    "dashboard stats denied to non-admin",
+    dashboardNonAdminDenied.includes("JJ403 ADMIN_ONLY"),
+    true,
+  );
+
+  let anonDashboardDenied = false;
+  await setActor("", "aal1");
+  await q("reset role");
+  await q("set role anon");
+  try {
+    await one("select * from public.admin_dashboard_stats()");
+  } catch (error) {
+    anonDashboardDenied = error.message.includes("permission denied");
+  } finally {
+    await q("reset role");
+  }
+  assert("dashboard stats unavailable to anon", anonDashboardDenied, true);
+
+  let directReconcileDenied = false;
+  try {
+    await asAuthenticated(admin, "aal2", "select public.reconcile_wallets()");
+  } catch (error) {
+    directReconcileDenied = error.message.includes("permission denied");
+  }
+  assert("wallet reconcile remains private", directReconcileDenied, true);
+
+  const dashboardStats = await asAuthenticated(
+    admin,
+    "aal2",
+    "select * from public.admin_dashboard_stats()",
+  );
+  const expectedDashboardStats = await one(`
+    with bounds as (
+      select
+        date_trunc('day', now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta' as day_start,
+        (date_trunc('day', now() at time zone 'Asia/Jakarta') + interval '1 day') at time zone 'Asia/Jakarta' as next_day
+    )
+    select
+      (select count(*)::int from public.micro_jobs where status = 'needs_review') as pending_review_jobs,
+      (select count(*)::int from public.disputes where resolved_at is null) as open_disputes,
+      (
+        (select count(*)::int from public.reports, bounds where created_at >= day_start and created_at < next_day)
+        +
+        (select count(*)::int from public.job_reports, bounds where created_at >= day_start and created_at < next_day)
+      ) as reports_today,
+      public.reconcile_wallets() as wallet_mismatches
+    from bounds
+  `);
+  assert(
+    "dashboard stats match direct queries",
+    [
+      dashboardStats.pending_review_jobs,
+      dashboardStats.open_disputes,
+      dashboardStats.reports_today,
+      dashboardStats.wallet_mismatches,
+    ],
+    [
+      expectedDashboardStats.pending_review_jobs,
+      expectedDashboardStats.open_disputes,
+      expectedDashboardStats.reports_today,
+      expectedDashboardStats.wallet_mismatches,
+    ],
+  );
+
+  await q(
+    `
+    insert into public.micro_jobs (
+      requester_id, title, raw_description, job_mode, category, price_idr, status, expires_at, created_at
+    )
+    select
+      $1,
+      'Load-test review ' || n,
+      'Synthetic row for admin cursor pagination',
+      'online',
+      'angkut-barang',
+      1000,
+      'needs_review',
+      now() + interval '1 day',
+      now() - make_interval(secs => n)
+    from generate_series(1, 1000) as series(n)
+  `,
+    [requester],
+  );
+  const paginationStartedAt = performance.now();
+  const firstReviewPage = await rowsAsAuthenticated(
+    admin,
+    "aal2",
+    `select id, title, category, job_mode, area_label, price_idr, created_at
+     from public.micro_jobs
+     where status = 'needs_review'
+     order by created_at desc, id desc
+     limit 26`,
+  );
+  assert("1000-row review query stays page-bounded", firstReviewPage.length, 26);
+  const visibleReviewRows = firstReviewPage.slice(0, 25);
+  const cursorRow = visibleReviewRows[visibleReviewRows.length - 1];
+  const nextReviewPage = await rowsAsAuthenticated(
+    admin,
+    "aal2",
+    `select id, created_at
+     from public.micro_jobs
+     where status = 'needs_review'
+       and (
+         created_at < $1::timestamptz
+         or (created_at = $1::timestamptz and id < $2::uuid)
+       )
+     order by created_at desc, id desc
+     limit 26`,
+    [cursorRow.created_at, cursorRow.id],
+  );
+  assert(
+    "1000-row cursor pages do not overlap",
+    nextReviewPage.some((row) => visibleReviewRows.some((visibleRow) => visibleRow.id === row.id)),
+    false,
+  );
+  console.log(
+    `INFO 1000-row review pagination fetched two bounded pages in ${(performance.now() - paginationStartedAt).toFixed(1)} ms (PGlite)`,
+  );
 
   console.log("\nALL RUNTIME CHECKS PASSED");
 }

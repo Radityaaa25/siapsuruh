@@ -12,6 +12,7 @@ import {
 } from "@siapsuruh/validators";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { checkAdminActionRateLimit } from "@/lib/auth/rate-limit";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { getAdminServerSupabase } from "@/lib/supabase/server";
 
@@ -34,7 +35,9 @@ export async function reviewJobAction(
   _previousState: AdminReviewActionState,
   formData: FormData,
 ): Promise<AdminReviewActionState> {
-  await requireAdminSession();
+  const session = await requireAdminSession();
+  const rateLimitMessage = await checkAdminActionRateLimit(session.userId);
+  if (rateLimitMessage) return { error: true, message: rateLimitMessage };
 
   const decision = formData.get("decision");
   if (decision !== "approve" && decision !== "reject") {
@@ -98,7 +101,9 @@ export async function resolveDisputeAction(
   _previousState: AdminDisputeActionState,
   formData: FormData,
 ): Promise<AdminDisputeActionState> {
-  await requireAdminSession();
+  const session = await requireAdminSession();
+  const rateLimitMessage = await checkAdminActionRateLimit(session.userId);
+  if (rateLimitMessage) return { error: true, message: rateLimitMessage };
 
   const resolution = formData.get("resolution");
   const shareValue = formData.get("solverSharePct");
@@ -164,7 +169,9 @@ export async function updateReportAction(
   _previousState: AdminReportActionState,
   formData: FormData,
 ): Promise<AdminReportActionState> {
-  await requireAdminSession();
+  const session = await requireAdminSession();
+  const rateLimitMessage = await checkAdminActionRateLimit(session.userId);
+  if (rateLimitMessage) return { error: true, message: rateLimitMessage };
 
   const parsed = AdminUpdateReportInput.safeParse({
     source: formData.get("source"),
@@ -224,7 +231,9 @@ export async function setUserSuspensionAction(
   _previousState: AdminUserActionState,
   formData: FormData,
 ): Promise<AdminUserActionState> {
-  await requireAdminSession();
+  const session = await requireAdminSession();
+  const rateLimitMessage = await checkAdminActionRateLimit(session.userId);
+  if (rateLimitMessage) return { error: true, message: rateLimitMessage };
 
   const decision = formData.get("decision");
   const until = formData.get("until");
@@ -282,7 +291,9 @@ export async function reviewUserIdentityAction(
   _previousState: AdminUserActionState,
   formData: FormData,
 ): Promise<AdminUserActionState> {
-  await requireAdminSession();
+  const session = await requireAdminSession();
+  const rateLimitMessage = await checkAdminActionRateLimit(session.userId);
+  if (rateLimitMessage) return { error: true, message: rateLimitMessage };
 
   const approveValue = formData.get("decision");
   if (approveValue !== "approve" && approveValue !== "reject") {
@@ -351,7 +362,9 @@ export async function setAdminSettingAction(
   _previousState: AdminSettingActionState,
   formData: FormData,
 ): Promise<AdminSettingActionState> {
-  await requireAdminSession();
+  const session = await requireAdminSession();
+  const rateLimitMessage = await checkAdminActionRateLimit(session.userId);
+  if (rateLimitMessage) return { error: true, message: rateLimitMessage };
 
   const rawValue = formData.get("value");
   if (rawValue !== "true" && rawValue !== "false") {

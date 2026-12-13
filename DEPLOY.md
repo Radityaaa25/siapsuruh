@@ -51,6 +51,8 @@ Template sudah ada di `apps/web/.env.example` dan `apps/admin/.env.example`.
 
 > Di Vercel: **Project Settings → Environment Variables**. Centang semua environment (Production + Preview + Development) sesuai kebutuhan. Variable tanpa prefix `NEXT_PUBLIC_` **tidak akan** terbaca di browser — itu memang disengaja.
 
+> Aksi tulis admin memakai `UPSTASH_REDIS_REST_URL` dan `UPSTASH_REDIS_REST_TOKEN` sebagai rate limiter lintas-instance. Keduanya wajib dikonfigurasi untuk production; development lokal memakai limiter per proses.
+
 ---
 
 ## 3. Setup Supabase untuk Production
