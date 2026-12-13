@@ -2067,3 +2067,188 @@
     border-radius: 0;
   }
 }
+/* ==========================================================================
+   Dark mode
+   ========================================================================== */
+[data-theme="dark"] .lp-body {
+  --lp-ink: #e8f1f7;
+  --lp-muted: #a7bccb;
+  --lp-line: #21384a;
+  --lp-blue: #7fb2db;
+  --lp-blue-deep: #0a2033;
+  --lp-soft: #12283a;
+  --lp-accent: #e9d8a6;
+  --lp-paper: #0f2233;
+  --lp-shadow-sm: 0 10px 30px -22px rgba(0, 0, 0, 0.6);
+  --lp-shadow-md: 0 30px 60px -45px rgba(0, 0, 0, 0.7);
+  background: #071018;
+}
+
+[data-theme="dark"] .lp {
+  background:
+    radial-gradient(80% 40% at 80% -10%, rgba(47, 95, 135, 0.32), transparent 70%),
+    linear-gradient(180deg, #0a1a28 0%, #071018 640px, #071018 100%);
+}
+
+[data-theme="dark"] .lp-nav {
+  border-color: var(--lp-line);
+  background: rgba(12, 28, 42, 0.82);
+}
+
+[data-theme="dark"] .lp-nav.is-scrolled {
+  background: rgba(12, 28, 42, 0.95);
+  box-shadow: 0 24px 50px -30px rgba(0, 0, 0, 0.7);
+}
+
+[data-theme="dark"] .lp-nav .brand-name > span,
+[data-theme="dark"] .lp-nav .brand-name span {
+  color: var(--lp-blue);
+}
+
+[data-theme="dark"] .lp-nav-login {
+  --btn-bg: var(--lp-blue-deep);
+  --btn-hover-bg: var(--lp-accent);
+  --btn-hover-text: #3a2f0a;
+  color: #fff;
+}
+
+[data-theme="dark"] .lp-nav .btn--primary {
+  background: var(--lp-blue-deep);
+  color: #fff;
+}
+
+[data-theme="dark"] .lp-nav .btn--primary:hover {
+  background: #12405e;
+}
+
+[data-theme="dark"] .lp-burger {
+  border-color: var(--lp-line);
+  background: var(--lp-paper);
+}
+
+[data-theme="dark"] .lp-nav-panel {
+  border-color: var(--lp-line);
+  background: var(--lp-paper);
+  box-shadow: 0 28px 60px -30px rgba(0, 0, 0, 0.7);
+}
+
+[data-theme="dark"] .lp-nav-panel a:hover {
+  background: var(--lp-soft);
+}
+
+[data-theme="dark"] .lp-text-link {
+  text-decoration-color: rgba(232, 241, 247, 0.32);
+}
+
+[data-theme="dark"] .lp-blob-b {
+  background: radial-gradient(circle at 60% 40%, rgba(47, 95, 135, 0.4), transparent 70%);
+}
+
+[data-theme="dark"] .lp-float {
+  border-color: var(--lp-line);
+  background: rgba(16, 36, 54, 0.92);
+  box-shadow: 0 20px 42px -30px rgba(0, 0, 0, 0.8);
+}
+
+[data-theme="dark"] .lp-proof,
+[data-theme="dark"] .lp-section--line {
+  background: var(--lp-paper);
+}
+
+[data-theme="dark"] .lp-kicker,
+[data-theme="dark"] .lp-footer-col h3 {
+  color: var(--lp-muted);
+}
+
+[data-theme="dark"] .lp-how {
+  background: linear-gradient(180deg, #071018 0%, var(--lp-soft) 100%);
+}
+
+[data-theme="dark"] .lp-how-panel {
+  border-color: var(--lp-line);
+  background: radial-gradient(120% 100% at 100% 0%, #12283a 0%, #0f2233 60%, #0c1c2b 100%);
+}
+
+[data-theme="dark"] .lp-how-card,
+[data-theme="dark"] .lp-jasa-card,
+[data-theme="dark"] .lp-footer {
+  border-color: var(--lp-line);
+  background: var(--lp-paper);
+}
+
+[data-theme="dark"] .lp-jasa-card:hover {
+  border-color: rgba(127, 178, 219, 0.5);
+  box-shadow: 0 30px 60px -42px rgba(0, 0, 0, 0.7);
+}
+
+[data-theme="dark"] .lp-float-icon.is-green,
+[data-theme="dark"] .lp-how-badge.is-green,
+[data-theme="dark"] .lp-how-flow .is-done,
+[data-theme="dark"] .lp-check-icon {
+  background: rgba(23, 122, 64, 0.22);
+  color: #7ee2a8;
+}
+
+[data-theme="dark"] .lp-how-checklist .icon {
+  color: #7ee2a8;
+}
+
+[data-theme="dark"] .lp-float-icon.is-gold,
+[data-theme="dark"] .lp-jasa-tag.is-online {
+  background: rgba(233, 216, 166, 0.16);
+  color: #f4d97a;
+}
+
+[data-theme="dark"] .lp-how-money {
+  background: #241d0e;
+}
+
+[data-theme="dark"] .lp-how-money span {
+  color: #c9b78a;
+}
+
+[data-theme="dark"] .lp-receipt {
+  border-color: #4d3d10;
+  background: #241d0e;
+}
+
+[data-theme="dark"] .lp-receipt-head {
+  border-bottom-color: #3a3116;
+  color: #c9b78a;
+}
+
+[data-theme="dark"] .lp-receipt-row {
+  border-bottom-color: #3a3116;
+  color: #c9b78a;
+}
+
+[data-theme="dark"] .lp-receipt-total {
+  border-color: #4d3d10;
+  background: #1a1508;
+  color: #c9b78a;
+}
+
+[data-theme="dark"] .lp-receipt-track > div {
+  color: #c9b78a;
+}
+
+[data-theme="dark"] .lp-receipt-track > div::before {
+  background: #3a3116;
+}
+
+[data-theme="dark"] .lp-receipt-track > div:last-child::before {
+  background: linear-gradient(90deg, #3a3116, transparent);
+}
+
+[data-theme="dark"] .lp-receipt-track i {
+  border-color: #241d0e;
+}
+
+[data-theme="dark"] .lp-receipt-note {
+  border-top-color: #3a3116;
+  color: #c9b78a;
+}
+
+[data-theme="dark"] .lp-cta-inner .btn--white {
+  color: #0e2b40;
+}

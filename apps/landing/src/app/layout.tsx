@@ -38,12 +38,25 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#78a4cb",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#78a4cb" },
+    { media: "(prefers-color-scheme: dark)", color: "#081420" },
+  ],
 };
+
+const themeScript = `(function(){try{var t=localStorage.getItem("siapsuruh-theme");if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id" className={`${display.variable} ${body.variable} ${mono.variable}`}>
+    <html
+      lang="id"
+      suppressHydrationWarning
+      className={`${display.variable} ${body.variable} ${mono.variable}`}
+    >
+      <head>
+        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: inline theme bootstrap, static string, no user input */}
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body className="lp-body">{children}</body>
     </html>
   );

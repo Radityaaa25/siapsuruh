@@ -16,4 +16,5 @@ export {
 } from "./components/primitives";
 export { type Step, Stepper } from "./components/stepper";
 export { type TabItem, Tabs } from "./components/tabs";
+export { ThemeToggle } from "./components/theme-toggle";
 export { cn } from "./lib/cn";

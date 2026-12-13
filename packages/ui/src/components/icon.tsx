@@ -65,6 +65,8 @@ const NAMES = {
   "shopping-bag": "ShoppingBag",
   sparkles: "Sparkles",
   "star-fill": "Star",
+  sun: "Sun",
+  moon: "Moon",
   tool: "Wrench",
   trash: "Trash2",
   "trending-up": "TrendingUp",

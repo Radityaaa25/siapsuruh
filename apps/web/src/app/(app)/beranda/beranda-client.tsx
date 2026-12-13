@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
+import { Badge, Button, Card, Icon, ThemeToggle } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -99,13 +99,20 @@ export function BerandaClient() {
                   <div className="home-sub">Mau dibantu apa hari ini?</div>
                 </div>
               </div>
-              <Link className="icon-btn" href="/chat" aria-label="Chat">
-                <Icon name="message" />
-              </Link>
-              <Link className="icon-btn icon-btn--bell" href="/notifikasi" aria-label="Notifikasi">
-                <Icon name="bell" />
-                {unread > 0 ? <span className="dot-alert" /> : null}
-              </Link>
+              <div className="home-head-actions">
+                <ThemeToggle />
+                <Link className="icon-btn" href="/chat" aria-label="Chat">
+                  <Icon name="message" />
+                </Link>
+                <Link
+                  className="icon-btn icon-btn--bell"
+                  href="/notifikasi"
+                  aria-label="Notifikasi"
+                >
+                  <Icon name="bell" />
+                  {unread > 0 ? <span className="dot-alert" /> : null}
+                </Link>
+              </div>
             </div>
             <div className="home-head-sub">
               <button
