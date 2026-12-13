@@ -5921,6 +5921,12 @@ $$;
 revoke all on function public.ai_enabled() from public, anon;
 grant execute on function public.ai_enabled() to authenticated;
 
+-- ============================================================================
+-- 20261217000400_admin_audit_cursor.sql
+-- ============================================================================
+create index if not exists idx_admin_audit_cursor
+  on public.admin_audit_log (created_at desc, id desc);
+
 -- Siapsuruh v3.0 reference seed.
 -- No demo accounts are inserted here: create users through Supabase Auth so
 -- the on_auth_user_created trigger can provision their profile and account.

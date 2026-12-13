@@ -308,6 +308,33 @@ export const AdminSetSettingInput = z
   });
 export type AdminSetSettingInput = z.infer<typeof AdminSetSettingInput>;
 
+const AdminAuditDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal audit harus berformat YYYY-MM-DD.")
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }, "Tanggal audit tidak valid.");
+
+export const AdminAuditEntryId = z.string().uuid();
+export const AdminAuditFilters = z
+  .object({
+    action: z.string().trim().max(100).optional(),
+    adminId: z.string().uuid().optional(),
+    from: AdminAuditDate.optional(),
+    to: AdminAuditDate.optional(),
+  })
+  .superRefine((input, context) => {
+    if (input.from && input.to && input.from > input.to) {
+      context.addIssue({
+        code: "custom",
+        message: "Tanggal awal tidak boleh melewati tanggal akhir.",
+        path: ["from"],
+      });
+    }
+  });
+export type AdminAuditFilters = z.infer<typeof AdminAuditFilters>;
+
 export const DisputeInput = z.object({
   jobId: z.string().min(1),
   reason: z.enum([
