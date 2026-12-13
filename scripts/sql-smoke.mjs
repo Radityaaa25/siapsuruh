@@ -1617,6 +1617,29 @@ async function main() {
     [claimsAudit.target_type, claimsAudit.previous_value, claimsAudit.next_value],
     ["kill_claims", "true", "false"],
   );
+  const immutableAudit = await one(
+    "select id from public.admin_audit_log where action = 'admin_set_setting' limit 1",
+  );
+  assert(
+    "audit log hidden from non-admin",
+    await countAs(managedUser, "aal2", "admin_audit_log"),
+    0,
+  );
+  assert("audit log hidden from aal1 admin", await countAs(admin, "aal1", "admin_audit_log"), 0);
+  assert(
+    "audit log readable by aal2 admin",
+    (await countAs(admin, "aal2", "admin_audit_log", "where action = 'admin_set_setting'")) >= 5,
+    true,
+  );
+  let auditMutationDenied = "";
+  try {
+    await q("update public.admin_audit_log set after = '{}'::jsonb where id = $1", [
+      immutableAudit.id,
+    ]);
+  } catch (error) {
+    auditMutationDenied = error.message;
+  }
+  assert("audit log is append-only", auditMutationDenied.includes("append-only"), true);
 
   console.log("\nALL RUNTIME CHECKS PASSED");
 }
