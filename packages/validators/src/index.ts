@@ -237,6 +237,59 @@ export const AdminUpdateReportInput = z.discriminatedUnion("source", [
 ]);
 export type AdminUpdateReportInput = z.infer<typeof AdminUpdateReportInput>;
 
+export const AdminUserId = z.string().uuid();
+export const AdminUserSearch = z.string().trim().max(80);
+
+export const AdminSetSuspensionInput = z
+  .object({
+    userId: AdminUserId,
+    decision: z.enum(["suspend", "unsuspend"]),
+    suspendedUntil: z.string().datetime({ offset: true }).nullable(),
+    reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500),
+    confirmed: z.boolean(),
+  })
+  .superRefine((input, context) => {
+    if (input.decision === "suspend" && input.suspendedUntil === null) {
+      context.addIssue({
+        code: "custom",
+        message: "Waktu berakhir suspensi wajib diisi.",
+        path: ["suspendedUntil"],
+      });
+    }
+    if (input.decision === "unsuspend" && input.suspendedUntil !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "Pencabutan suspensi tidak boleh menyertakan waktu berakhir.",
+        path: ["suspendedUntil"],
+      });
+    }
+    if (!input.confirmed) {
+      context.addIssue({
+        code: "custom",
+        message: "Konfirmasi tindakan akun wajib dilakukan.",
+        path: ["confirmed"],
+      });
+    }
+  });
+export type AdminSetSuspensionInput = z.infer<typeof AdminSetSuspensionInput>;
+
+export const AdminReviewIdentityInput = z
+  .object({
+    sessionId: z.string().uuid(),
+    approve: z.boolean(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .superRefine((input, context) => {
+    if (!input.approve && !input.note) {
+      context.addIssue({
+        code: "custom",
+        message: "Catatan penolakan verifikasi wajib diisi.",
+        path: ["note"],
+      });
+    }
+  });
+export type AdminReviewIdentityInput = z.infer<typeof AdminReviewIdentityInput>;
+
 export const DisputeInput = z.object({
   jobId: z.string().min(1),
   reason: z.enum([

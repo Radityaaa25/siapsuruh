@@ -2,8 +2,12 @@
 
 import {
   AdminResolveDisputeInput,
+  AdminReviewIdentityInput,
   AdminReviewJobInput,
+  AdminSetSuspensionInput,
   AdminUpdateReportInput,
+  AdminUserId,
+  AdminUserSearch,
 } from "@siapsuruh/validators";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -202,4 +206,137 @@ export async function updateReportAction(
 
   revalidatePath("/reports");
   redirect(`/reports?updated=${parsed.data.source}-${parsed.data.status}`);
+}
+
+export type AdminUserActionState = {
+  error: boolean;
+  message: string | null;
+};
+
+function userListHref(userId: string, search: string) {
+  const params = new URLSearchParams({ user: userId });
+  if (search) params.set("q", search);
+  return `/users?${params.toString()}`;
+}
+
+export async function setUserSuspensionAction(
+  _previousState: AdminUserActionState,
+  formData: FormData,
+): Promise<AdminUserActionState> {
+  await requireAdminSession();
+
+  const decision = formData.get("decision");
+  const until = formData.get("until");
+  const parsed = AdminSetSuspensionInput.safeParse({
+    userId: formData.get("userId"),
+    decision,
+    suspendedUntil:
+      decision === "suspend" && typeof until === "string" && until.trim() ? until : null,
+    reason: formData.get("reason"),
+    confirmed: formData.get("confirmed") === "yes",
+  });
+  if (!parsed.success) {
+    return {
+      error: true,
+      message: parsed.error.issues[0]?.message ?? "Masukan tindakan akun tidak valid.",
+    };
+  }
+
+  const searchValue = formData.get("q");
+  const parsedSearch = AdminUserSearch.safeParse(
+    typeof searchValue === "string" ? searchValue : "",
+  );
+  const search = parsedSearch.success ? parsedSearch.data : "";
+  const supabase = await getAdminServerSupabase();
+  if (!supabase) return { error: true, message: "Konfigurasi Supabase admin belum tersedia." };
+
+  const { data: result, error } = await supabase.rpc("admin_set_suspension", {
+    p_user_id: parsed.data.userId,
+    p_until: parsed.data.suspendedUntil,
+    p_reason: parsed.data.reason,
+  });
+  if (error) {
+    if (error.message.includes("JJ404 USER_NOT_FOUND")) {
+      return { error: true, message: "Akun pengguna tidak ditemukan." };
+    }
+    if (error.message.includes("JJ403 SYSTEM_ACCOUNT")) {
+      return { error: true, message: "Akun sistem tidak dapat disuspensi." };
+    }
+    if (error.message.includes("JJ400 INVALID_SUSPENSION_UNTIL")) {
+      return { error: true, message: "Waktu berakhir harus berada di masa depan." };
+    }
+    return { error: true, message: `Tindakan akun gagal: ${error.message}` };
+  }
+
+  const expectedResult = parsed.data.decision === "suspend" ? "suspended" : "unsuspended";
+  if (result !== expectedResult) {
+    return { error: true, message: "Status suspensi tidak sesuai hasil tindakan." };
+  }
+
+  revalidatePath("/users");
+  redirect(`${userListHref(parsed.data.userId, search)}&updated=${expectedResult}`);
+}
+
+export async function reviewUserIdentityAction(
+  _previousState: AdminUserActionState,
+  formData: FormData,
+): Promise<AdminUserActionState> {
+  await requireAdminSession();
+
+  const approveValue = formData.get("decision");
+  if (approveValue !== "approve" && approveValue !== "reject") {
+    return { error: true, message: "Keputusan verifikasi tidak valid." };
+  }
+
+  const parsed = AdminReviewIdentityInput.safeParse({
+    sessionId: formData.get("sessionId"),
+    approve: approveValue === "approve",
+    note: formData.get("note"),
+  });
+  const userId = AdminUserId.safeParse(formData.get("userId"));
+  if (!parsed.success || !userId.success) {
+    return {
+      error: true,
+      message:
+        (parsed.success ? undefined : parsed.error.issues[0]?.message) ??
+        "Masukan tinjauan identitas tidak valid.",
+    };
+  }
+
+  const searchValue = formData.get("q");
+  const parsedSearch = AdminUserSearch.safeParse(
+    typeof searchValue === "string" ? searchValue : "",
+  );
+  const search = parsedSearch.success ? parsedSearch.data : "";
+  const supabase = await getAdminServerSupabase();
+  if (!supabase) return { error: true, message: "Konfigurasi Supabase admin belum tersedia." };
+
+  const { data: status, error } = await supabase.rpc("admin_review_identity", {
+    p_session_id: parsed.data.sessionId,
+    p_approve: parsed.data.approve,
+    p_note: parsed.data.note || null,
+  });
+  if (error) {
+    if (error.message.includes("JJ404 IDENTITY_SESSION_NOT_FOUND")) {
+      return { error: true, message: "Sesi verifikasi tidak ditemukan." };
+    }
+    if (
+      error.message.includes("JJ409 IDENTITY_NOT_PENDING") ||
+      error.message.includes("JJ409 IDENTITY_SESSION_NOT_PENDING")
+    ) {
+      return { error: true, message: "Status verifikasi sudah berubah. Muat ulang data pengguna." };
+    }
+    if (error.message.includes("JJ400 IDENTITY_REVIEW_NOTE_REQUIRED")) {
+      return { error: true, message: "Catatan penolakan verifikasi wajib diisi." };
+    }
+    return { error: true, message: `Tinjauan identitas gagal: ${error.message}` };
+  }
+
+  const expectedStatus = parsed.data.approve ? "verified" : "rejected";
+  if (status !== expectedStatus) {
+    return { error: true, message: "Status identitas tidak sesuai hasil tinjauan." };
+  }
+
+  revalidatePath("/users");
+  redirect(`${userListHref(userId.data, search)}&identity=${expectedStatus}`);
 }

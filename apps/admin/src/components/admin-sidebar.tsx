@@ -8,7 +8,7 @@ const futureSections = [
   { label: "Review", icon: "edit-note" },
   { label: "Laporan", icon: "bar-chart", href: "/reports" },
   { label: "Sengketa", icon: "gavel", href: "/disputes" },
-  { label: "Pengguna", icon: "users" },
+  { label: "Pengguna", icon: "users", href: "/users" },
   { label: "Audit", icon: "history" },
   { label: "Pengaturan", icon: "power" },
 ] as const;

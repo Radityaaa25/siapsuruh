@@ -1196,6 +1196,223 @@ async function main() {
     ["admin_review_job_rejected", rejectionReason],
   );
 
+  // --- admin user management: AAL2 access, audited suspension, and identity review
+  const managedUser = await createUser("managed@example.com", "Pengguna Dikelola");
+  const blockedCounterpart = await createUser("blocked-counterpart@example.com", "Relasi Blokir");
+  await q("insert into public.user_blocks (blocker_id, blocked_id) values ($1, $2)", [
+    managedUser,
+    blockedCounterpart,
+  ]);
+  assert(
+    "user can read own block relationships",
+    await countAs(managedUser, "aal1", "user_blocks"),
+    1,
+  );
+  assert("user blocks hidden from aal1 admin", await countAs(admin, "aal1", "user_blocks"), 0);
+  assert("user blocks readable by aal2 admin", await countAs(admin, "aal2", "user_blocks"), 1);
+
+  const suspensionRequester = await createUser(
+    "suspension-requester@example.com",
+    "Peminta Suspensi",
+  );
+  const suspensionTarget = await createUser("suspension-target@example.com", "Target Suspensi");
+  await q("update public.user_accounts set wallet_balance_idr = 100000 where user_id = $1", [
+    suspensionRequester,
+  ]);
+  await q("update public.user_profiles set identity_status = 'verified' where id = $1", [
+    suspensionTarget,
+  ]);
+  const suspensionUntil = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const suspensionReason = "Pemeriksaan laporan keselamatan.";
+
+  let suspensionDenied = "";
+  try {
+    await asAuthenticated(admin, "aal1", "select public.admin_set_suspension($1, $2, $3)", [
+      suspensionTarget,
+      suspensionUntil,
+      suspensionReason,
+    ]);
+  } catch (error) {
+    suspensionDenied = error.message;
+  }
+  assert("suspension denied at aal1", suspensionDenied.includes("JJ403 ADMIN_ONLY"), true);
+
+  let nonAdminSuspensionDenied = "";
+  try {
+    await asAuthenticated(managedUser, "aal2", "select public.admin_set_suspension($1, $2, $3)", [
+      suspensionTarget,
+      suspensionUntil,
+      suspensionReason,
+    ]);
+  } catch (error) {
+    nonAdminSuspensionDenied = error.message;
+  }
+  assert(
+    "suspension denied to non-admin",
+    nonAdminSuspensionDenied.includes("JJ403 ADMIN_ONLY"),
+    true,
+  );
+
+  let anonSuspensionDenied = false;
+  await setActor("", "aal1");
+  await q("reset role");
+  await q("set role anon");
+  try {
+    await one("select public.admin_set_suspension($1, $2, $3)", [
+      suspensionTarget,
+      suspensionUntil,
+      suspensionReason,
+    ]);
+  } catch (error) {
+    anonSuspensionDenied = error.message.includes("permission denied");
+  } finally {
+    await q("reset role");
+  }
+  assert("suspension rpc unavailable to anon", anonSuspensionDenied, true);
+
+  const suspensionJob = await createJob(suspensionRequester, "Uji blokir claim suspensi", 25000);
+  assert(
+    "suspend user",
+    await asAuthenticated(admin, "aal2", "select public.admin_set_suspension($1, $2, $3) as s", [
+      suspensionTarget,
+      suspensionUntil,
+      suspensionReason,
+    ]).then((row) => row.s),
+    "suspended",
+  );
+  assert(
+    "suspension timestamp stored",
+    await countAs(suspensionTarget, "aal1", "user_accounts", "where suspended_until > now()"),
+    1,
+  );
+  let suspendedClaimDenied = "";
+  try {
+    await asAuthenticated(suspensionTarget, "aal1", "select * from public.claim_job($1)", [
+      suspensionJob,
+    ]);
+  } catch (error) {
+    suspendedClaimDenied = error.message;
+  }
+  assert(
+    "claim rejected while user suspended",
+    suspendedClaimDenied.includes("ACCOUNT_SUSPENDED"),
+    true,
+  );
+
+  assert(
+    "unsuspend user",
+    await asAuthenticated(admin, "aal2", "select public.admin_set_suspension($1, null, $2) as s", [
+      suspensionTarget,
+      "Pemeriksaan selesai.",
+    ]).then((row) => row.s),
+    "unsuspended",
+  );
+  assert(
+    "claim allowed after suspension removal",
+    await asAuthenticated(suspensionTarget, "aal1", "select status from public.claim_job($1)", [
+      suspensionJob,
+    ]).then((row) => row.status),
+    "funded",
+  );
+  const suspensionAudits = await one(
+    "select count(*)::int as n from public.admin_audit_log where action = 'admin_set_suspension' and target_id = $1",
+    [suspensionTarget],
+  );
+  assert("suspension and removal audited", suspensionAudits.n, 2);
+
+  const approvedIdentityUser = await createUser(
+    "identity-approved@example.com",
+    "Identitas Disetujui",
+  );
+  await q("update public.user_profiles set identity_status = 'pending' where id = $1", [
+    approvedIdentityUser,
+  ]);
+  const approvedSession = await one(
+    "insert into public.identity_sessions (user_id, provider) values ($1, 'smoke') returning id",
+    [approvedIdentityUser],
+  );
+  const duplicatePendingSession = await one(
+    "insert into public.identity_sessions (user_id, provider) values ($1, 'smoke') returning id",
+    [approvedIdentityUser],
+  );
+  assert(
+    "identity sessions hidden from aal1 admin",
+    await countAs(admin, "aal1", "identity_sessions", `where user_id = '${approvedIdentityUser}'`),
+    0,
+  );
+  assert(
+    "identity sessions readable by aal2 admin",
+    await countAs(admin, "aal2", "identity_sessions", `where user_id = '${approvedIdentityUser}'`),
+    2,
+  );
+  const approvedIdentityStatus = await asAuthenticated(
+    admin,
+    "aal2",
+    "select public.admin_review_identity($1, true, null) as s",
+    [approvedSession.id],
+  );
+  assert("identity approved", approvedIdentityStatus.s, "verified");
+  assert(
+    "identity approval closes all pending sessions",
+    await one(
+      "select count(*)::int as n from public.identity_sessions where id = any($1::uuid[]) and status = 'pending'",
+      [[approvedSession.id, duplicatePendingSession.id]],
+    ).then((row) => row.n),
+    0,
+  );
+  assert(
+    "identity approval updates profile",
+    await one("select identity_status from public.user_profiles where id = $1", [
+      approvedIdentityUser,
+    ]).then((row) => row.identity_status),
+    "verified",
+  );
+
+  const rejectedIdentityUser = await createUser(
+    "identity-rejected@example.com",
+    "Identitas Ditolak",
+  );
+  await q("update public.user_profiles set identity_status = 'pending' where id = $1", [
+    rejectedIdentityUser,
+  ]);
+  const rejectedSession = await one(
+    "insert into public.identity_sessions (user_id, provider) values ($1, 'smoke') returning id",
+    [rejectedIdentityUser],
+  );
+  let missingIdentityNote = "";
+  try {
+    await asAuthenticated(admin, "aal2", "select public.admin_review_identity($1, false, null)", [
+      rejectedSession.id,
+    ]);
+  } catch (error) {
+    missingIdentityNote = error.message;
+  }
+  assert(
+    "identity rejection requires a note",
+    missingIdentityNote.includes("JJ400 IDENTITY_REVIEW_NOTE_REQUIRED"),
+    true,
+  );
+  const rejectionNote = "Dokumen tidak sesuai dengan data akun.";
+  assert(
+    "identity rejected",
+    await asAuthenticated(
+      admin,
+      "aal2",
+      "select public.admin_review_identity($1, false, $2) as s",
+      [rejectedSession.id, rejectionNote],
+    ).then((row) => row.s),
+    "rejected",
+  );
+  const identityAudit = await one(
+    "select action, after->>'identity_status' as status, after->>'review_note' as note from public.admin_audit_log where target_id = $1",
+    [rejectedSession.id],
+  );
+  assert(
+    "identity rejection audit details",
+    [identityAudit.action, identityAudit.status, identityAudit.note],
+    ["admin_review_identity", "rejected", rejectionNote],
+  );
+
   console.log("\nALL RUNTIME CHECKS PASSED");
 }
 
