@@ -129,6 +129,32 @@ export function LandingMotion() {
         );
       });
 
+      // Reveal judul kata demi kata.
+      root.querySelectorAll<HTMLElement>("[data-words]").forEach((heading) => {
+        if (heading.dataset.split === "1") return;
+        const words = (heading.textContent ?? "").trim().split(/\s+/);
+        if (!words.length) return;
+        heading.dataset.split = "1";
+        heading.textContent = "";
+        const spans: HTMLSpanElement[] = [];
+        words.forEach((word, index) => {
+          const span = document.createElement("span");
+          span.className = "lp-word";
+          span.textContent = word;
+          heading.appendChild(span);
+          if (index < words.length - 1) heading.appendChild(document.createTextNode(" "));
+          spans.push(span);
+        });
+        gsap.from(spans, {
+          y: 22,
+          autoAlpha: 0,
+          duration: 0.7,
+          ease: "power4.out",
+          stagger: 0.035,
+          scrollTrigger: { trigger: heading, start: "top 88%", once: true },
+        });
+      });
+
       // Pinned scrollytelling: Cara kerja (desktop) / reveal bertumpuk (mobile).
       const mm = gsap.matchMedia();
       cleanups.push(() => mm.revert());
@@ -182,6 +208,43 @@ export function LandingMotion() {
             scrollTrigger: { trigger: panel, start: "top 88%", once: true },
           });
         });
+      });
+
+      // Jasa: kartu bergulir horizontal saat section di-pin (desktop).
+      mm.add("(min-width: 900px)", () => {
+        const section = root.querySelector<HTMLElement>(".lp-jasa-section");
+        const pinEl = root.querySelector<HTMLElement>(".lp-jasa-section .lp-wrap");
+        const viewport = root.querySelector<HTMLElement>(".lp-jasa-viewport");
+        const track = root.querySelector<HTMLElement>(".lp-jasa");
+        if (!section || !pinEl || !viewport || !track) return;
+
+        section.classList.add("is-pinned");
+        const distance = () => Math.max(0, track.scrollWidth - viewport.clientWidth);
+        if (distance() < 80) {
+          section.classList.remove("is-pinned");
+          return;
+        }
+
+        const tween = gsap.to(track, {
+          x: () => -distance(),
+          ease: "none",
+          scrollTrigger: {
+            trigger: pinEl,
+            start: "top 14%",
+            end: () => `+=${distance() * 1.1}`,
+            scrub: 0.6,
+            pin: pinEl,
+            anticipatePin: 1,
+            invalidateOnRefresh: true,
+          },
+        });
+
+        return () => {
+          tween.scrollTrigger?.kill();
+          tween.kill();
+          section.classList.remove("is-pinned");
+          gsap.set(track, { clearProps: "transform" });
+        };
       });
 
       // Struk dana: Dibayar → Ditahan → Cair.
