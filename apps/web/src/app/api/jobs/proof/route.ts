@@ -34,12 +34,27 @@ export async function POST(request: Request) {
     fileName?: string;
     contentType?: string;
     data?: string;
+    link?: string;
   };
+  const link = input.link?.trim();
   const contentType = input.contentType ?? "";
   const extension = EXT[contentType];
-  if (!input.jobId || !UUID_RE.test(input.jobId) || !input.data || !extension) {
+  if (!input.jobId || !UUID_RE.test(input.jobId)) {
+    return NextResponse.json({ error: "Tugas tidak valid." }, { status: 422 });
+  }
+  if (link) {
+    let parsedLink: URL;
+    try {
+      parsedLink = new URL(link);
+    } catch {
+      return NextResponse.json({ error: "Link bukti tidak valid." }, { status: 422 });
+    }
+    if (parsedLink.protocol !== "http:" && parsedLink.protocol !== "https:") {
+      return NextResponse.json({ error: "Link harus http:// atau https://." }, { status: 422 });
+    }
+  } else if (!input.data || !extension) {
     return NextResponse.json(
-      { error: "Format bukti tidak didukung (JPG/PNG/WebP)." },
+      { error: "Format bukti tidak didukung (JPG/PNG/WebP). Untuk file lain, pakai link." },
       { status: 422 },
     );
   }
@@ -95,9 +110,28 @@ export async function POST(request: Request) {
     }
   }
 
-  const buffer = Buffer.from(input.data, "base64");
+  if (link) {
+    const insert = await admin.from("job_proofs").insert({
+      job_id: input.jobId,
+      uploader_id: user.id,
+      kind: "file",
+      storage_path: link,
+      file_name: link.slice(0, 500),
+      stop_id: input.stopId ?? null,
+    });
+    if (insert.error) {
+      console.error("[jobs/proof] insert link", insert.error.message);
+      return NextResponse.json({ error: "Gagal menyimpan link bukti." }, { status: 400 });
+    }
+    return NextResponse.json({ path: link });
+  }
+
+  const buffer = Buffer.from(input.data ?? "", "base64");
   if (buffer.byteLength === 0 || buffer.byteLength > MAX_BYTES) {
-    return NextResponse.json({ error: "Ukuran bukti melebihi 25 MB." }, { status: 413 });
+    return NextResponse.json(
+      { error: "Ukuran bukti melebihi 25 MB. Pakai Kirim link." },
+      { status: 413 },
+    );
   }
 
   const path = `${input.jobId}/${user.id}-${Date.now()}.${extension}`;

@@ -35,6 +35,7 @@ const NAMES = {
   info: "Info",
   "install-mobile": "Smartphone",
   language: "Languages",
+  link: "Link2",
   list: "List",
   "location-off": "MapPinOff",
   lock: "Lock",

@@ -24,7 +24,7 @@ import {
 } from "@siapsuruh/db/commands";
 import type { NearbyCursor } from "@siapsuruh/db/queries";
 import { Icon } from "@siapsuruh/ui";
-import type { AiPreview, JobCategory, JobStatus, JobStop } from "@siapsuruh/validators";
+import type { AiPreview, JobCategory, JobMode, JobStatus, JobStop } from "@siapsuruh/validators";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   createContext,
@@ -38,6 +38,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { findJob, getChat, seedState } from "@/lib/demo-data";
+import { normalizeImageFile } from "@/lib/image-file";
 import { rewardPoints } from "@/lib/job-meta";
 import { fetchJobById, loadFeedMore, loadRemoteState } from "@/lib/supabase/app-data";
 import { getBrowserSupabase } from "@/lib/supabase/browser";
@@ -94,6 +95,7 @@ type DemoContextValue = {
   setDraftText: (text: string) => void;
   setDraftPhotos: (photos: string[]) => void;
   setDraftPayment: (method: PaymentMethod) => void;
+  setDraftMode: (mode: JobMode) => void;
   clearDraft: () => void;
   publishJob: (
     preview: AiPreview,
@@ -109,6 +111,7 @@ type DemoContextValue = {
   checkIn: (jobId: string, lat: number, lng: number, accuracy?: number) => Promise<void>;
   toggleChecklist: (jobId: string, itemId: string) => void;
   uploadProof: (jobId: string, file: File, stopId?: string) => Promise<void>;
+  submitProofLink: (jobId: string, url: string, stopId?: string) => Promise<void>;
   submitProof: (jobId: string) => Promise<void>;
   confirmJob: (jobId: string) => Promise<void>;
   cancelJob: (jobId: string) => Promise<void>;
@@ -468,6 +471,18 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, draft: { ...prev.draft, paymentMethod: method } }));
   }, []);
 
+  const setDraftMode = useCallback((mode: JobMode) => {
+    setState((prev) => ({
+      ...prev,
+      // Tugas online wajib escrow.
+      draft: {
+        ...prev.draft,
+        mode,
+        paymentMethod: mode === "online" ? "escrow" : prev.draft.paymentMethod,
+      },
+    }));
+  }, []);
+
   const clearDraft = useCallback(() => {
     setState((prev) => ({ ...prev, draft: seedState.draft }));
   }, []);
@@ -777,15 +792,16 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const uploadProof = useCallback(
     async (jobId: string, file: File, stopId?: string): Promise<void> => {
       if (remoteContext()) {
-        const data = await fileToBase64(file);
+        const normalized = await normalizeImageFile(file);
+        const data = await fileToBase64(normalized);
         const response = await fetch("/api/jobs/proof", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             jobId,
             stopId,
-            fileName: file.name,
-            contentType: file.type,
+            fileName: normalized.name,
+            contentType: normalized.type,
             data,
           }),
         });
@@ -802,6 +818,40 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                 ...job,
                 proofs: [...(job.proofs ?? []), { label: file.name, stopId }],
                 proofPhotos: [...(job.proofPhotos ?? []), file.name],
+              }
+            : job,
+        ),
+      }));
+    },
+    [remoteContext, refreshRemote],
+  );
+
+  const submitProofLink = useCallback(
+    async (jobId: string, url: string, stopId?: string): Promise<void> => {
+      const link = url.trim();
+      if (!/^https?:\/\/\S+$/i.test(link)) {
+        throw new Error("Link harus diawali http:// atau https://");
+      }
+      if (remoteContext()) {
+        const response = await fetch("/api/jobs/proof", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jobId, stopId, link }),
+        });
+        const json = (await response.json()) as { path?: string; error?: string };
+        if (!response.ok || !json.path)
+          throw new Error(json.error ?? "Gagal menyimpan link bukti.");
+        await refreshRemote();
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        mine: prev.mine.map((job) =>
+          job.id === jobId
+            ? {
+                ...job,
+                proofs: [...(job.proofs ?? []), { label: link, stopId }],
+                proofPhotos: [...(job.proofPhotos ?? []), link],
               }
             : job,
         ),
@@ -1311,6 +1361,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setDraftText,
       setDraftPhotos,
       setDraftPayment,
+      setDraftMode,
       clearDraft,
       publishJob,
       claimJob,
@@ -1320,6 +1371,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       checkIn,
       toggleChecklist,
       uploadProof,
+      submitProofLink,
       submitProof,
       confirmJob,
       cancelJob,
@@ -1353,6 +1405,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setDraftText,
       setDraftPhotos,
       setDraftPayment,
+      setDraftMode,
       clearDraft,
       publishJob,
       claimJob,
@@ -1362,6 +1415,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       checkIn,
       toggleChecklist,
       uploadProof,
+      submitProofLink,
       submitProof,
       confirmJob,
       cancelJob,

@@ -29,8 +29,16 @@ async function photoToDataUrl(file: File) {
 }
 
 export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
-  const { state, hydrated, analyze, setDraftText, setDraftPhotos, setDraftPayment, clearDraft } =
-    useDemo();
+  const {
+    state,
+    hydrated,
+    analyze,
+    setDraftText,
+    setDraftPhotos,
+    setDraftPayment,
+    setDraftMode,
+    clearDraft,
+  } = useDemo();
   const { location, setLocation, requestGps } = useUserLocation();
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(state.draft.text);
@@ -43,7 +51,8 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
   const turnstileKey = getTurnstileSiteKey();
   const router = useRouter();
   const photos = state.draft.photos ?? [];
-  const paymentMethod = state.draft.paymentMethod ?? "escrow";
+  const mode = state.draft.mode ?? "offline";
+  const paymentMethod = mode === "online" ? "escrow" : (state.draft.paymentMethod ?? "escrow");
 
   useEffect(() => {
     if (!hydrated) return;
@@ -260,6 +269,43 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
           <div className="row gap-10">
             <span
               className="job-icon"
+              style={{ background: "var(--info-container)", color: "var(--info)" }}
+            >
+              <Icon name={mode === "online" ? "bolt" : "map-pin"} />
+            </span>
+            <div className="grow">
+              <div className="strong" style={{ fontSize: 14 }}>
+                Jenis pekerjaan
+              </div>
+              <p className="tiny mt-2">
+                {mode === "online"
+                  ? "Online: dikerjakan jarak jauh, tanpa lokasi, pembayaran wajib Escrow."
+                  : "Offline: dikerjakan di lokasi, bisa Escrow atau COD."}
+              </p>
+            </div>
+          </div>
+          <div className="chip-row mt-8">
+            <button
+              type="button"
+              className={`chip${mode === "offline" ? " is-active" : ""}`}
+              onClick={() => setDraftMode("offline")}
+            >
+              <Icon name="map-pin" /> Offline
+            </button>
+            <button
+              type="button"
+              className={`chip${mode === "online" ? " is-active" : ""}`}
+              onClick={() => setDraftMode("online")}
+            >
+              <Icon name="bolt" /> Online
+            </button>
+          </div>
+        </Card>
+
+        <Card className="card--pad">
+          <div className="row gap-10">
+            <span
+              className="job-icon"
               style={{ background: "var(--warning-container)", color: "var(--warning)" }}
             >
               <Icon name="wallet" />
@@ -283,13 +329,15 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
             >
               <Icon name="shield-check" /> Escrow
             </button>
-            <button
-              type="button"
-              className={`chip${paymentMethod === "cod" ? " is-active" : ""}`}
-              onClick={() => setDraftPayment("cod")}
-            >
-              <Icon name="wallet" /> COD
-            </button>
+            {mode === "offline" ? (
+              <button
+                type="button"
+                className={`chip${paymentMethod === "cod" ? " is-active" : ""}`}
+                onClick={() => setDraftPayment("cod")}
+              >
+                <Icon name="wallet" /> COD
+              </button>
+            ) : null}
           </div>
           {paymentMethod === "cod" ? (
             <p className="tiny mt-8">
@@ -312,14 +360,18 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
                 Lokasi tugas
               </div>
               <p className="tiny mt-2">
-                {location
-                  ? `${location.label}${location.sublabel ? ` · ${location.sublabel}` : ""}`
-                  : "Belum diatur. Wajib untuk tugas offline."}
+                {mode === "online"
+                  ? "Tugas online tidak memerlukan lokasi fisik."
+                  : location
+                    ? `${location.label}${location.sublabel ? ` · ${location.sublabel}` : ""}`
+                    : "Belum diatur. Wajib untuk tugas offline."}
               </p>
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={() => setPickerOpen(true)}>
-              <Icon name="map-pin" /> {location ? "Ubah" : "Atur"}
-            </Button>
+            {mode === "offline" ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => setPickerOpen(true)}>
+                <Icon name="map-pin" /> {location ? "Ubah" : "Atur"}
+              </Button>
+            ) : null}
           </div>
         </Card>
 

@@ -169,7 +169,27 @@ export function TinjauClient() {
                 </div>
               ))}
             </div>
-            <p className="tiny muted mt-8">{photos.join(", ")}</p>
+            <p className="tiny muted mt-8" style={{ wordBreak: "break-word" }}>
+              {photos.map((photo, index) =>
+                /^https?:\/\//i.test(photo) ? (
+                  <a
+                    key={photo}
+                    href={photo}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "var(--primary-ink)", textDecoration: "underline" }}
+                  >
+                    {photo}
+                    {index < photos.length - 1 ? " · " : ""}
+                  </a>
+                ) : (
+                  <span key={photo}>
+                    {photo}
+                    {index < photos.length - 1 ? ", " : ""}
+                  </span>
+                ),
+              )}
+            </p>
           </>
         )}
       </Card>
