@@ -178,7 +178,7 @@ export default function LandingPage() {
             <div className="lp-wrap">
               <div className="lp-how-head" data-reveal>
                 <span className="lp-kicker">Cara kerja</span>
-                <h2>Dari satu kalimat, jadi pekerjaan yang jelas.</h2>
+                <h2 data-words>Dari satu kalimat, jadi pekerjaan yang jelas.</h2>
                 <p>Gulir untuk melihat tiga langkah. Tanpa formulir panjang.</p>
               </div>
 
@@ -277,28 +277,30 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className="lp-section" id="jasa">
+        <section className="lp-section lp-jasa-section" id="jasa">
           <div className="lp-wrap">
             <div className="lp-section-head" data-reveal>
               <span className="lp-kicker">Jasa</span>
               <div>
-                <h2>Hampir semua tugas kecil, ada Pengerjanya.</h2>
+                <h2 data-words>Hampir semua tugas kecil, ada Pengerjanya.</h2>
                 <p>
                   Dari angkat barang sampai tugas online. Pilih yang cocok, atau tulis kebutuhanmu
                   sendiri dalam satu kalimat.
                 </p>
               </div>
             </div>
-            <JobCards />
+            <div className="lp-jasa-viewport">
+              <JobCards />
+            </div>
           </div>
         </section>
 
-        <section className="lp-section lp-section--line" id="aman">
+        <section className="lp-section lp-section--line lp-section--aman" id="aman">
           <div className="lp-wrap">
             <div className="lp-section-head" data-reveal>
               <span className="lp-kicker">Keamanan</span>
               <div>
-                <h2>Aman untuk dua sisi.</h2>
+                <h2 data-words>Aman untuk dua sisi.</h2>
                 <p>
                   Bukan sekadar janji. Setiap alur dirancang supaya kamu tahu ke mana uang dan
                   datamu pergi.
@@ -321,7 +323,7 @@ export default function LandingPage() {
                 ))}
               </div>
 
-              <div className="lp-receipt" data-reveal data-parallax data-speed="0.12">
+              <div className="lp-receipt" data-reveal data-stagger data-parallax data-speed="0.12">
                 <div className="lp-receipt-head">
                   <span>Rincian dana</span>
                   <span>#SP-4821</span>
@@ -368,12 +370,12 @@ export default function LandingPage() {
           <div className="lp-wrap lp-solver-inner">
             <div data-reveal>
               <span className="lp-kicker lp-kicker--light">Untuk Pengerja</span>
-              <h2>Waktu luang bisa jadi penghasilan.</h2>
+              <h2 data-words>Waktu luang bisa jadi penghasilan.</h2>
               <p>
                 Lihat tugas di radius terdekat, ambil yang cocok, kerjakan, lalu terima upah plus
                 poin. Tanpa modal dan tanpa proses lamaran panjang.
               </p>
-              <div className="lp-solver-list">
+              <div className="lp-solver-list" data-stagger>
                 <span>
                   <Icon name="check" /> Upah cair setelah pekerjaan dikonfirmasi
                 </span>
@@ -432,11 +434,11 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className="lp-section" id="faq">
+        <section className="lp-section lp-section--faq" id="faq">
           <div className="lp-wrap lp-faq">
             <div className="lp-faq-head" data-reveal>
               <span className="lp-kicker">FAQ</span>
-              <h2>Masih ada yang bikin ragu?</h2>
+              <h2 data-words>Masih ada yang bikin ragu?</h2>
               <p>
                 Jawaban singkat untuk pertanyaan yang paling sering muncul sebelum posting tugas
                 pertama.
@@ -456,11 +458,11 @@ export default function LandingPage() {
         </section>
 
         <section className="lp-cta">
-          <div className="lp-cta-glow" aria-hidden="true" />
+          <div className="lp-cta-glow" aria-hidden="true" data-parallax data-speed="-0.18" />
           <div className="lp-wrap lp-cta-inner">
             <div data-reveal data-parallax data-speed="0.1">
               <span className="lp-kicker lp-kicker--light">Mulai hari ini</span>
-              <h2>Mulai dari satu kalimat.</h2>
+              <h2 data-words>Mulai dari satu kalimat.</h2>
               <p>Posting tugas pertamamu, atau ambil tugas yang ada di sekitarmu.</p>
             </div>
             <div className="lp-cta-actions" data-reveal>
