@@ -77,6 +77,11 @@ const NOTIF_ICON: Record<string, string> = {
   account_suspension_removed: "shield-check",
   identity_verified: "shield-check",
   identity_rejected: "x",
+  job_started: "play",
+  job_cancelled: "x",
+  revision_requested: "refresh",
+  withdrawal_requested: "wallet",
+  points_redeemed: "sparkles",
 };
 
 const NOTIF_TITLE: Record<string, string> = {
@@ -95,6 +100,11 @@ const NOTIF_TITLE: Record<string, string> = {
   account_suspension_removed: "Suspensi akunmu dicabut",
   identity_verified: "Identitasmu terverifikasi",
   identity_rejected: "Verifikasi identitas ditolak",
+  job_started: "Tugas dimulai",
+  job_cancelled: "Tugas dibatalkan",
+  revision_requested: "Revisi diminta",
+  withdrawal_requested: "Penarikan saldo diminta",
+  points_redeemed: "Poin berhasil ditukar",
 };
 
 function num(value: number | string | null | undefined): number {
@@ -332,6 +342,18 @@ function proofLabel(fileName: string | null, storagePath: string): string {
   return storagePath.split("/").pop() ?? "Bukti";
 }
 
+function notificationTone(kind: string): Notification["tone"] {
+  if (kind.includes("completed")) return "success";
+  if (kind.includes("dispute")) return "warning";
+  if (kind.includes("review_approved")) return "success";
+  if (kind.includes("review_rejected")) return "danger";
+  if (kind === "account_suspended" || kind === "identity_rejected") return "danger";
+  if (kind === "account_suspension_removed" || kind === "identity_verified") return "success";
+  if (kind === "job_cancelled" || kind === "revision_requested") return "warning";
+  if (kind === "points_redeemed") return "success";
+  return "info";
+}
+
 function mapNotification(row: NotificationRow): Notification {
   const payload = (row.payload ?? {}) as Record<string, unknown>;
   const title =
@@ -352,17 +374,24 @@ function mapNotification(row: NotificationRow): Notification {
       : row.kind === "job_review_rejected"
         ? "Ditolak admin"
         : null;
-  const adminNote =
+  const detailNote =
     row.kind === "account_suspended" || row.kind === "account_suspension_removed"
       ? typeof payload.reason === "string" && payload.reason.trim()
         ? payload.reason
         : null
-      : row.kind === "identity_verified" || row.kind === "identity_rejected"
+      : row.kind === "identity_verified" ||
+          row.kind === "identity_rejected" ||
+          row.kind === "revision_requested"
         ? typeof payload.note === "string" && payload.note.trim()
           ? payload.note
           : null
         : null;
-  const note = reviewNote ?? adminNote;
+  const points =
+    row.kind === "points_redeemed" &&
+    (typeof payload.points === "number" || typeof payload.points === "string")
+      ? num(payload.points as number | string)
+      : 0;
+  const note = reviewNote ?? detailNote ?? (points > 0 ? `${points} poin` : null);
   const body =
     amount > 0
       ? `${title} · ${new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(amount)}`
@@ -376,19 +405,7 @@ function mapNotification(row: NotificationRow): Notification {
     body,
     time: timeAgo(row.created_at),
     icon: NOTIF_ICON[row.kind] ?? "bell",
-    tone: row.kind.includes("completed")
-      ? "success"
-      : row.kind.includes("dispute")
-        ? "warning"
-        : row.kind.includes("review_approved")
-          ? "success"
-          : row.kind.includes("review_rejected")
-            ? "danger"
-            : row.kind === "account_suspended" || row.kind === "identity_rejected"
-              ? "danger"
-              : row.kind === "account_suspension_removed" || row.kind === "identity_verified"
-                ? "success"
-                : "info",
+    tone: notificationTone(row.kind),
     read: row.read_at !== null,
     href: jobId ? `/tugas/${jobId}${isOffer ? "/chat" : ""}` : undefined,
   };
