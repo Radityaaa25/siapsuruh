@@ -148,6 +148,34 @@
   gap: 14px;
 }
 
+.lp-nav-login {
+  --btn-bg: var(--lp-ink);
+  --btn-hover-bg: var(--lp-accent);
+  --btn-hover-text: var(--lp-ink);
+  display: inline-block;
+  color: #fff;
+  cursor: pointer;
+  border: 1px solid var(--btn-bg);
+  border-radius: 4px;
+  padding: 0.8em 2em;
+  background: var(--btn-bg);
+  text-decoration: none;
+  line-height: 1.2;
+  transition: 0.2s;
+}
+
+.lp-nav-login:hover {
+  color: var(--btn-hover-text);
+  transform: translate(-0.25rem, -0.25rem);
+  background: var(--btn-hover-bg);
+  box-shadow: 0.25rem 0.25rem var(--btn-bg);
+}
+
+.lp-nav-login:active {
+  transform: translate(0);
+  box-shadow: none;
+}
+
 .lp-nav .btn--primary {
   background: var(--lp-ink);
   color: #fff;
@@ -2009,6 +2037,12 @@
   .lp .btn:hover,
   .lp .btn:active {
     transform: none;
+  }
+
+  .lp-nav-login:hover,
+  .lp-nav-login:active {
+    transform: none;
+    box-shadow: none;
   }
 
   .lp .btn:hover .icon,
