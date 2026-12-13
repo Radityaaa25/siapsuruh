@@ -2,7 +2,6 @@
 
 import { isSupabaseConfigured } from "@siapsuruh/db";
 import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Turnstile } from "@/components/turnstile";
@@ -368,12 +367,12 @@ export function AdminLoginForm({
                   secara manual.
                 </p>
                 {qrCode ? (
-                  <Image
-                    src={`data:image/svg+xml;utf-8,${encodeURIComponent(qrCode)}`}
+                  // biome-ignore lint/performance/noImgElement: QR Supabase sudah berupa data URL SVG.
+                  <img
+                    src={qrCode}
                     alt="QR code untuk menyiapkan autentikator TOTP"
                     width={192}
                     height={192}
-                    unoptimized
                     style={{ alignSelf: "center", background: "#fff", padding: 8 }}
                   />
                 ) : null}
