@@ -17,8 +17,7 @@ const settingDefinitions = [
   {
     key: "kill_ai",
     label: "Fitur AI",
-    description:
-      "Menyimpan status kill_ai. Endpoint AI belum memeriksa flag ini, jadi perubahan belum menghentikan pemanggilan AI.",
+    description: "Menjeda analisis AI. Endpoint AI menolak permintaan saat aktif.",
   },
 ] as const;
 

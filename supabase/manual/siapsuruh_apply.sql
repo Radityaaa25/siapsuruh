@@ -5904,6 +5904,23 @@ $$;
 revoke all on function public.admin_set_setting(text, jsonb) from public, anon;
 grant execute on function public.admin_set_setting(text, jsonb) to authenticated;
 
+-- ============================================================================
+-- 20261217000300_ai_killswitch.sql
+-- ============================================================================
+-- Expose the kill_ai flag so the AI route handler can pause AI on demand.
+create or replace function public.ai_enabled()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select not public._setting_bool('kill_ai', false);
+$$;
+
+revoke all on function public.ai_enabled() from public, anon;
+grant execute on function public.ai_enabled() to authenticated;
+
 -- Siapsuruh v3.0 reference seed.
 -- No demo accounts are inserted here: create users through Supabase Auth so
 -- the on_auth_user_created trigger can provision their profile and account.

@@ -23,6 +23,13 @@ export async function POST(request: Request) {
     if (!user) {
       return NextResponse.json({ error: "Harus masuk untuk menganalisis tugas." }, { status: 401 });
     }
+    const { data: aiEnabled } = await supabase.rpc("ai_enabled");
+    if (aiEnabled === false) {
+      return NextResponse.json(
+        { error: "Fitur AI sedang dinonaktifkan sementara oleh admin." },
+        { status: 503 },
+      );
+    }
   } else if (isProductionMode()) {
     // Production tanpa Supabase = miskonfigurasi; jangan biarkan anon memakai AI.
     return NextResponse.json({ error: "Analisis tidak tersedia." }, { status: 503 });

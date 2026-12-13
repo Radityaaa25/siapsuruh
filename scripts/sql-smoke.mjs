@@ -1605,10 +1605,41 @@ async function main() {
     ),
     true,
   );
+  assert(
+    "ai_enabled false while kill_ai active",
+    await asAuthenticated(managedUser, "aal2", "select public.ai_enabled() as enabled").then(
+      (row) => row.enabled,
+    ),
+    false,
+  );
+  await asAuthenticated(
+    admin,
+    "aal2",
+    "select public.admin_set_setting('kill_ai', 'false'::jsonb)",
+  );
+  assert(
+    "ai_enabled true after kill_ai reset",
+    await asAuthenticated(managedUser, "aal2", "select public.ai_enabled() as enabled").then(
+      (row) => row.enabled,
+    ),
+    true,
+  );
+  let anonAiDenied = false;
+  await setActor("", "aal1");
+  await q("reset role");
+  await q("set role anon");
+  try {
+    await one("select public.ai_enabled()");
+  } catch (error) {
+    anonAiDenied = error.message.includes("permission denied");
+  } finally {
+    await q("reset role");
+  }
+  assert("ai_enabled unavailable to anon", anonAiDenied, true);
   const settingAudit = await one(
     "select count(*)::int as n from public.admin_audit_log where action = 'admin_set_setting'",
   );
-  assert("every setting change audited", settingAudit.n, 5);
+  assert("every setting change audited", settingAudit.n, 6);
   const claimsAudit = await one(
     "select target_type, before->>'value' as previous_value, after->>'value' as next_value from public.admin_audit_log where action = 'admin_set_setting' and target_type = 'kill_claims' order by created_at desc limit 1",
   );
