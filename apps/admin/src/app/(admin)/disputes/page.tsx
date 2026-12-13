@@ -215,11 +215,12 @@ export default async function DisputesPage({ searchParams }: DisputesPageProps) 
       );
     }
 
+    const isExternalUrl = (path: string) => /^https?:\/\//i.test(path);
     const paths = Array.from(
       new Set(
         proofRows
           .map((proof) => proof.storage_path)
-          .filter((path): path is string => Boolean(path)),
+          .filter((path): path is string => Boolean(path) && !isExternalUrl(path)),
       ),
     );
     const signedUrlByPath = new Map<string, string>();
@@ -248,7 +249,11 @@ export default async function DisputesPage({ searchParams }: DisputesPageProps) 
       const storagePath = proof.storage_path;
       return {
         ...proof,
-        signedUrl: storagePath ? (signedUrlByPath.get(storagePath) ?? null) : null,
+        signedUrl: storagePath
+          ? isExternalUrl(storagePath)
+            ? storagePath
+            : (signedUrlByPath.get(storagePath) ?? null)
+          : null,
       };
     });
   }
