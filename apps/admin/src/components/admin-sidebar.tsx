@@ -10,7 +10,7 @@ const futureSections = [
   { label: "Sengketa", icon: "gavel", href: "/disputes" },
   { label: "Pengguna", icon: "users", href: "/users" },
   { label: "Audit", icon: "history" },
-  { label: "Pengaturan", icon: "power" },
+  { label: "Pengaturan", icon: "power", href: "/settings" },
 ] as const;
 
 function NavigationItems() {

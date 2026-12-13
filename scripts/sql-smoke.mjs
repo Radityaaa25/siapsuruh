@@ -1413,6 +1413,211 @@ async function main() {
     ["admin_review_identity", "rejected", rejectionNote],
   );
 
+  // --- admin settings: AAL2 guard, audited toggles, and application kill-switches
+  assert(
+    "kill-switch settings hidden from non-admin",
+    await countAs(
+      managedUser,
+      "aal2",
+      "app_settings",
+      "where key in ('kill_claims', 'kill_withdraw', 'kill_ai')",
+    ),
+    0,
+  );
+  assert(
+    "kill-switch settings hidden from aal1 admin",
+    await countAs(
+      admin,
+      "aal1",
+      "app_settings",
+      "where key in ('kill_claims', 'kill_withdraw', 'kill_ai')",
+    ),
+    0,
+  );
+  assert(
+    "kill-switch settings readable by aal2 admin",
+    await countAs(
+      admin,
+      "aal2",
+      "app_settings",
+      "where key in ('kill_claims', 'kill_withdraw', 'kill_ai')",
+    ),
+    3,
+  );
+
+  let settingAal1Denied = "";
+  try {
+    await asAuthenticated(
+      admin,
+      "aal1",
+      "select public.admin_set_setting('kill_ai', 'true'::jsonb)",
+    );
+  } catch (error) {
+    settingAal1Denied = error.message;
+  }
+  assert("setting update denied at aal1", settingAal1Denied.includes("JJ403 ADMIN_ONLY"), true);
+
+  let settingNonAdminDenied = "";
+  try {
+    await asAuthenticated(
+      managedUser,
+      "aal2",
+      "select public.admin_set_setting('kill_ai', 'true'::jsonb)",
+    );
+  } catch (error) {
+    settingNonAdminDenied = error.message;
+  }
+  assert(
+    "setting update denied to non-admin",
+    settingNonAdminDenied.includes("JJ403 ADMIN_ONLY"),
+    true,
+  );
+
+  let anonSettingDenied = false;
+  await setActor("", "aal1");
+  await q("reset role");
+  await q("set role anon");
+  try {
+    await one("select public.admin_set_setting('kill_ai', 'true'::jsonb)");
+  } catch (error) {
+    anonSettingDenied = error.message.includes("permission denied");
+  } finally {
+    await q("reset role");
+  }
+  assert("setting rpc unavailable to anon", anonSettingDenied, true);
+
+  let invalidSettingDenied = "";
+  try {
+    await asAuthenticated(admin, "aal2", "select public.admin_set_setting($1, $2::jsonb)", [
+      "unknown_setting",
+      JSON.stringify(true),
+    ]);
+  } catch (error) {
+    invalidSettingDenied = error.message;
+  }
+  assert(
+    "unknown setting key rejected",
+    invalidSettingDenied.includes("JJ400 INVALID_SETTING"),
+    true,
+  );
+
+  let nonBooleanSettingDenied = "";
+  try {
+    await asAuthenticated(admin, "aal2", "select public.admin_set_setting($1, $2::jsonb)", [
+      "kill_ai",
+      JSON.stringify("true"),
+    ]);
+  } catch (error) {
+    nonBooleanSettingDenied = error.message;
+  }
+  assert(
+    "non-boolean setting value rejected",
+    nonBooleanSettingDenied.includes("JJ400 INVALID_SETTING"),
+    true,
+  );
+
+  const settingRequester = await createUser("setting-requester@example.com", "Peminta Setting");
+  const settingSolver = await createUser("setting-solver@example.com", "Pengerja Setting");
+  await q("update public.user_accounts set wallet_balance_idr = 100000 where user_id = $1", [
+    settingRequester,
+  ]);
+  await q("update public.user_profiles set identity_status = 'verified' where id = $1", [
+    settingSolver,
+  ]);
+  const settingClaimJob = await createJob(settingRequester, "Uji kill-switch klaim", 25000);
+
+  assert(
+    "enable kill claims",
+    await asAuthenticated(
+      admin,
+      "aal2",
+      "select public.admin_set_setting('kill_claims', 'true'::jsonb) as enabled",
+    ).then((row) => row.enabled),
+    true,
+  );
+  let claimsPaused = "";
+  try {
+    await asAuthenticated(settingSolver, "aal1", "select * from public.claim_job($1)", [
+      settingClaimJob,
+    ]);
+  } catch (error) {
+    claimsPaused = error.message;
+  }
+  assert("kill claims blocks claim_job", claimsPaused.includes("JJ503 CLAIMS_PAUSED"), true);
+  assert(
+    "disable kill claims",
+    await asAuthenticated(
+      admin,
+      "aal2",
+      "select public.admin_set_setting('kill_claims', 'false'::jsonb) as enabled",
+    ).then((row) => row.enabled),
+    false,
+  );
+
+  assert(
+    "enable kill withdrawals",
+    await asAuthenticated(
+      admin,
+      "aal2",
+      "select public.admin_set_setting('kill_withdraw', 'true'::jsonb) as enabled",
+    ).then((row) => row.enabled),
+    true,
+  );
+  let withdrawalsPaused = "";
+  try {
+    await asAuthenticated(
+      settingSolver,
+      "aal1",
+      "select * from public.request_withdrawal($1, $2)",
+      [25000, "kill-switch-smoke"],
+    );
+  } catch (error) {
+    withdrawalsPaused = error.message;
+  }
+  assert(
+    "kill withdrawals blocks request_withdrawal",
+    withdrawalsPaused.includes("JJ503 WITHDRAWALS_PAUSED"),
+    true,
+  );
+  assert(
+    "disable kill withdrawals",
+    await asAuthenticated(
+      admin,
+      "aal2",
+      "select public.admin_set_setting('kill_withdraw', 'false'::jsonb) as enabled",
+    ).then((row) => row.enabled),
+    false,
+  );
+
+  assert(
+    "enable kill ai flag",
+    await asAuthenticated(
+      admin,
+      "aal2",
+      "select public.admin_set_setting('kill_ai', 'true'::jsonb) as enabled",
+    ).then((row) => row.enabled),
+    true,
+  );
+  assert(
+    "kill ai flag stored",
+    await one("select value from public.app_settings where key = 'kill_ai'").then(
+      (row) => row.value,
+    ),
+    true,
+  );
+  const settingAudit = await one(
+    "select count(*)::int as n from public.admin_audit_log where action = 'admin_set_setting'",
+  );
+  assert("every setting change audited", settingAudit.n, 5);
+  const claimsAudit = await one(
+    "select target_type, before->>'value' as previous_value, after->>'value' as next_value from public.admin_audit_log where action = 'admin_set_setting' and target_type = 'kill_claims' order by created_at desc limit 1",
+  );
+  assert(
+    "setting audit records before and after",
+    [claimsAudit.target_type, claimsAudit.previous_value, claimsAudit.next_value],
+    ["kill_claims", "true", "false"],
+  );
+
   console.log("\nALL RUNTIME CHECKS PASSED");
 }
 
