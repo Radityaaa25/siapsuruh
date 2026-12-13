@@ -534,6 +534,12 @@
   animation-delay: -2s;
 }
 
+@media (min-width: 1240px) {
+  .lp-float-b {
+    right: -40px;
+  }
+}
+
 .lp-float-c {
   bottom: 6px;
   left: 24px;
