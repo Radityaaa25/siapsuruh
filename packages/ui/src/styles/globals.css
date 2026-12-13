@@ -3566,6 +3566,11 @@ button {
   background: radial-gradient(120% 120% at 100% 0%, rgba(47, 95, 135, 0.35), transparent 55%), var(--surface);
 }
 [data-theme="dark"] .switch { background: #334155; }
+[data-theme="dark"] .job-card { background: linear-gradient(180deg, var(--surface), var(--surface-hover)); }
+[data-theme="dark"] .map,
+[data-theme="dark"] .map--live { background: #0e1c28; }
+[data-theme="dark"] .map::after { background: #16283a; border-color: #1f3646; }
+[data-theme="dark"] .card-interactive:hover { border-color: #334155; }
 [data-theme="dark"] .points-hero {
   border-color: #4d3d10;
   background: linear-gradient(135deg, #2c270f, #33290a);
