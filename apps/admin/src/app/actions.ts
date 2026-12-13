@@ -1,6 +1,10 @@
 "use server";
 
-import { AdminResolveDisputeInput, AdminReviewJobInput } from "@siapsuruh/validators";
+import {
+  AdminResolveDisputeInput,
+  AdminReviewJobInput,
+  AdminUpdateReportInput,
+} from "@siapsuruh/validators";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminSession } from "@/lib/auth/require-admin";
@@ -144,4 +148,58 @@ export async function resolveDisputeAction(
 
   revalidatePath("/disputes");
   redirect(`/disputes?resolved=${parsed.data.resolution}`);
+}
+
+export type AdminReportActionState = {
+  error: boolean;
+  message: string | null;
+};
+
+export async function updateReportAction(
+  _previousState: AdminReportActionState,
+  formData: FormData,
+): Promise<AdminReportActionState> {
+  await requireAdminSession();
+
+  const parsed = AdminUpdateReportInput.safeParse({
+    source: formData.get("source"),
+    reportId: formData.get("reportId"),
+    status: formData.get("status"),
+  });
+  if (!parsed.success) {
+    return {
+      error: true,
+      message: parsed.error.issues[0]?.message ?? "Masukan status laporan tidak valid.",
+    };
+  }
+
+  const supabase = await getAdminServerSupabase();
+  if (!supabase) return { error: true, message: "Konfigurasi Supabase admin belum tersedia." };
+
+  const rpcName =
+    parsed.data.source === "report" ? "admin_update_report" : "admin_update_job_report";
+  const { data: status, error } = await supabase.rpc(rpcName, {
+    p_report_id: parsed.data.reportId,
+    p_status: parsed.data.status,
+  });
+
+  if (error) {
+    if (
+      error.message.includes("JJ404 REPORT_NOT_FOUND") ||
+      error.message.includes("JJ404 JOB_REPORT_NOT_FOUND")
+    ) {
+      return { error: true, message: "Laporan tidak ditemukan." };
+    }
+    if (error.message.includes("JJ400 INVALID_REPORT_STATUS")) {
+      return { error: true, message: "Status laporan tidak valid." };
+    }
+    return { error: true, message: `Pembaruan laporan gagal: ${error.message}` };
+  }
+
+  if (status !== parsed.data.status) {
+    return { error: true, message: "Status laporan tidak sesuai hasil pembaruan." };
+  }
+
+  revalidatePath("/reports");
+  redirect(`/reports?updated=${parsed.data.source}-${parsed.data.status}`);
 }

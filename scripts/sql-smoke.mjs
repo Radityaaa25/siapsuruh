@@ -829,6 +829,100 @@ async function main() {
     [blockJob, solver],
   );
   assert("job report created", typeof report.id, "string");
+  const generalReport = await one(
+    "insert into public.reports (reporter_id, target_type, target_id, reason, detail) values ($1, 'job', $2, 'spam', 'laporan umum') returning id",
+    [solver, blockJob],
+  );
+  assert("general report created", typeof generalReport.id, "string");
+
+  let reportDenied = "";
+  try {
+    await asAuthenticated(outsider, "aal2", "select public.admin_update_report($1, 'reviewing')", [
+      generalReport.id,
+    ]);
+  } catch (error) {
+    reportDenied = error.message;
+  }
+  assert("report update denied to non-admin", reportDenied.includes("JJ403 ADMIN_ONLY"), true);
+
+  reportDenied = "";
+  try {
+    await asAuthenticated(admin, "aal1", "select public.admin_update_job_report($1, 'reviewing')", [
+      report.id,
+    ]);
+  } catch (error) {
+    reportDenied = error.message;
+  }
+  assert("job report update denied at aal1", reportDenied.includes("JJ403 ADMIN_ONLY"), true);
+
+  await setActor("", "aal1");
+  await q("reset role");
+  await q("set role anon");
+  let anonReportDenied = false;
+  try {
+    await one("select public.admin_update_report($1, 'reviewing')", [generalReport.id]);
+  } catch (error) {
+    anonReportDenied = error.message.includes("permission denied");
+  } finally {
+    await q("reset role");
+  }
+  assert("report update rpc unavailable to anon", anonReportDenied, true);
+
+  await setActor(admin, "aal2");
+  assert(
+    "admin updates general report",
+    await one("select public.admin_update_report($1, 'reviewing') as status", [
+      generalReport.id,
+    ]).then((row) => row.status),
+    "reviewing",
+  );
+  assert(
+    "admin updates job report",
+    await one("select public.admin_update_job_report($1, 'resolved') as status", [report.id]).then(
+      (row) => row.status,
+    ),
+    "resolved",
+  );
+  reportDenied = "";
+  try {
+    await one("select public.admin_update_report($1, 'resolved')", [generalReport.id]);
+  } catch (error) {
+    reportDenied = error.message;
+  }
+  assert(
+    "general report rejects job-only status",
+    reportDenied.includes("JJ400 INVALID_REPORT_STATUS"),
+    true,
+  );
+
+  const generalReportAudit = await one(
+    "select action, target_type, before->>'status' as previous_status, after->>'status' as next_status from public.admin_audit_log where target_id = $1",
+    [generalReport.id],
+  );
+  assert(
+    "general report audit details",
+    [
+      generalReportAudit.action,
+      generalReportAudit.target_type,
+      generalReportAudit.previous_status,
+      generalReportAudit.next_status,
+    ],
+    ["admin_update_report", "report", "open", "reviewing"],
+  );
+  const jobReportAudit = await one(
+    "select action, target_type, before->>'status' as previous_status, after->>'status' as next_status from public.admin_audit_log where target_id = $1",
+    [report.id],
+  );
+  assert(
+    "job report audit details",
+    [
+      jobReportAudit.action,
+      jobReportAudit.target_type,
+      jobReportAudit.previous_status,
+      jobReportAudit.next_status,
+    ],
+    ["admin_update_job_report", "job_report", "open", "resolved"],
+  );
 
   // --- Fase A: flag-gated identity verification
   await q(
