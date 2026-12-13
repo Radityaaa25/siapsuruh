@@ -5301,8 +5301,9 @@ grant select (
 
 grant select, insert, update, delete on public.user_profiles to service_role;
 
--- ===== Admin review queue (20261216000200) =====
-
+-- ============================================================================
+-- 20261216000200_admin_review_job.sql
+-- ============================================================================
 alter table public.micro_jobs
   add column if not exists admin_review_reason text;
 
@@ -5421,14 +5422,17 @@ $$;
 revoke all on function public.admin_review_job(uuid, boolean, text) from public, anon;
 grant execute on function public.admin_review_job(uuid, boolean, text) to authenticated;
 
--- ===== Admin dispute queue (20261216000300) =====
-
+-- ============================================================================
+-- 20261216000300_admin_dispute_queue.sql
+-- ============================================================================
 create index if not exists idx_disputes_open_cursor
   on public.disputes (created_at desc, id desc)
   where resolved_at is null;
 
--- ===== Admin report queue (20261216000400) =====
-
+-- ============================================================================
+-- 20261216000400_admin_report_updates.sql
+-- ============================================================================
+-- Admin-managed report status updates with append-only audit entries.
 create index if not exists idx_reports_admin_queue
   on public.reports (status, created_at desc, id desc)
   where status in ('open', 'reviewing');
@@ -5558,8 +5562,9 @@ revoke all on function public.admin_update_job_report(uuid, text) from public, a
 grant execute on function public.admin_update_report(uuid, text) to authenticated;
 grant execute on function public.admin_update_job_report(uuid, text) to authenticated;
 
--- ===== Admin user management (20261216000500) =====
-
+-- ============================================================================
+-- 20261216000500_admin_users.sql
+-- ============================================================================
 create index if not exists idx_user_profiles_admin_cursor
   on public.user_profiles (created_at desc, id desc);
 
@@ -5830,6 +5835,74 @@ begin
   end if;
 end;
 $$;
+
+-- ============================================================================
+-- 20261217000200_admin_settings.sql
+-- ============================================================================
+insert into public.app_settings (key, value) values
+  ('kill_claims', 'false'::jsonb),
+  ('kill_withdraw', 'false'::jsonb),
+  ('kill_ai', 'false'::jsonb)
+on conflict (key) do nothing;
+
+create or replace function public.admin_set_setting(
+  p_key text,
+  p_value jsonb
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_admin uuid := (select auth.uid());
+  v_before jsonb;
+begin
+  if not public.is_admin() then
+    raise exception 'JJ403 ADMIN_ONLY' using errcode = 'P0001';
+  end if;
+  if p_key is null
+    or p_key not in ('kill_claims', 'kill_withdraw', 'kill_ai')
+    or p_value is null
+    or jsonb_typeof(p_value) <> 'boolean' then
+    raise exception 'JJ400 INVALID_SETTING' using errcode = 'P0001';
+  end if;
+
+  select value
+    into v_before
+    from public.app_settings
+    where key = p_key
+    for update;
+
+  if not found then
+    raise exception 'JJ404 SETTING_NOT_FOUND' using errcode = 'P0001';
+  end if;
+
+  update public.app_settings
+    set value = p_value
+    where key = p_key;
+
+  insert into public.admin_audit_log (
+    admin_id,
+    action,
+    target_type,
+    before,
+    after
+  )
+  values (
+    v_admin,
+    'admin_set_setting',
+    p_key,
+    jsonb_build_object('key', p_key, 'value', v_before),
+    jsonb_build_object('key', p_key, 'value', p_value)
+  );
+
+  return (p_value #>> '{}')::boolean;
+end;
+$$;
+
+revoke all on function public.admin_set_setting(text, jsonb) from public, anon;
+grant execute on function public.admin_set_setting(text, jsonb) to authenticated;
 
 -- Siapsuruh v3.0 reference seed.
 -- No demo accounts are inserted here: create users through Supabase Auth so

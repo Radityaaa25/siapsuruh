@@ -290,6 +290,24 @@ export const AdminReviewIdentityInput = z
   });
 export type AdminReviewIdentityInput = z.infer<typeof AdminReviewIdentityInput>;
 
+export const AdminSettingKey = z.enum(["kill_claims", "kill_withdraw", "kill_ai"]);
+export const AdminSetSettingInput = z
+  .object({
+    key: AdminSettingKey,
+    value: z.boolean(),
+    confirmed: z.boolean(),
+  })
+  .superRefine((input, context) => {
+    if (!input.confirmed) {
+      context.addIssue({
+        code: "custom",
+        message: "Konfirmasi perubahan pengaturan wajib dilakukan.",
+        path: ["confirmed"],
+      });
+    }
+  });
+export type AdminSetSettingInput = z.infer<typeof AdminSetSettingInput>;
+
 export const DisputeInput = z.object({
   jobId: z.string().min(1),
   reason: z.enum([

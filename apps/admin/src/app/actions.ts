@@ -4,6 +4,7 @@ import {
   AdminResolveDisputeInput,
   AdminReviewIdentityInput,
   AdminReviewJobInput,
+  AdminSetSettingInput,
   AdminSetSuspensionInput,
   AdminUpdateReportInput,
   AdminUserId,
@@ -339,4 +340,55 @@ export async function reviewUserIdentityAction(
 
   revalidatePath("/users");
   redirect(`${userListHref(userId.data, search)}&identity=${expectedStatus}`);
+}
+
+export type AdminSettingActionState = {
+  error: boolean;
+  message: string | null;
+};
+
+export async function setAdminSettingAction(
+  _previousState: AdminSettingActionState,
+  formData: FormData,
+): Promise<AdminSettingActionState> {
+  await requireAdminSession();
+
+  const rawValue = formData.get("value");
+  if (rawValue !== "true" && rawValue !== "false") {
+    return { error: true, message: "Nilai pengaturan tidak valid." };
+  }
+  const parsed = AdminSetSettingInput.safeParse({
+    key: formData.get("key"),
+    value: rawValue === "true",
+    confirmed: formData.get("confirmed") === "yes",
+  });
+  if (!parsed.success) {
+    return {
+      error: true,
+      message: parsed.error.issues[0]?.message ?? "Masukan pengaturan tidak valid.",
+    };
+  }
+
+  const supabase = await getAdminServerSupabase();
+  if (!supabase) return { error: true, message: "Konfigurasi Supabase admin belum tersedia." };
+
+  const { data: result, error } = await supabase.rpc("admin_set_setting", {
+    p_key: parsed.data.key,
+    p_value: parsed.data.value,
+  });
+  if (error) {
+    if (error.message.includes("JJ400 INVALID_SETTING")) {
+      return { error: true, message: "Kunci atau nilai pengaturan tidak diizinkan." };
+    }
+    if (error.message.includes("JJ404 SETTING_NOT_FOUND")) {
+      return { error: true, message: "Pengaturan tidak ditemukan." };
+    }
+    return { error: true, message: `Pengaturan gagal disimpan: ${error.message}` };
+  }
+  if (result !== parsed.data.value) {
+    return { error: true, message: "Nilai pengaturan tidak sesuai hasil pembaruan." };
+  }
+
+  revalidatePath("/settings");
+  redirect(`/settings?updated=${parsed.data.key}&value=${parsed.data.value ? "true" : "false"}`);
 }
