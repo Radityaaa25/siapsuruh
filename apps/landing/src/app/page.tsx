@@ -1,4 +1,4 @@
-import { Button, Icon, Logo } from "@siapsuruh/ui";
+import { Button, Icon, Logo, ThemeToggle } from "@siapsuruh/ui";
 import Link from "next/link";
 import { AppPreview } from "@/components/app-preview";
 import { JobCards } from "@/components/job-cards";
@@ -75,6 +75,7 @@ export default function LandingPage() {
             ))}
           </nav>
           <div className="lp-nav-actions">
+            <ThemeToggle />
             <a className="lp-nav-login" href={app("/masuk")}>
               Masuk
             </a>

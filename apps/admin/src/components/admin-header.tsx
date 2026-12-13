@@ -1,4 +1,4 @@
-import { Badge, Button, Icon } from "@siapsuruh/ui";
+import { Badge, Button, Icon, ThemeToggle } from "@siapsuruh/ui";
 import Link from "next/link";
 import { signOutAdmin } from "../app/actions";
 
@@ -30,6 +30,7 @@ export function AdminHeader({ email, role, assuranceLevel }: AdminHeaderProps) {
           <Icon name="shield" /> {role}
         </span>
         {email ? <span className="tiny">{email}</span> : null}
+        <ThemeToggle />
         <form action={signOutAdmin}>
           <Button type="submit" variant="ghost" size="sm" aria-label="Keluar" title="Keluar">
             <Icon name="logout" />

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { Icon, type IconName } from "./icon";
 import { Logo } from "./logo";
+import { ThemeToggle } from "./theme-toggle";
 
 type NavItem = {
   href: string;
@@ -116,6 +117,7 @@ export function AppShell({
               <Icon name="shield-check" />
               <span>Privasi & Keamanan</span>
             </Link>
+            <ThemeToggle variant="row" />
           </nav>
 
           <div className="side-balance">
