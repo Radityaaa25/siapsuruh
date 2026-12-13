@@ -5,6 +5,7 @@ import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Turnstile } from "@/components/turnstile";
 import { getAdminBrowserSupabase } from "@/lib/supabase/browser";
 
 type LoginStep = "credentials" | "enroll" | "verify";
@@ -51,7 +52,10 @@ export function AdminLoginForm({
   const [aalLevel, setAalLevel] = useState<string>("aal1");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(() => initialErrorText(initialError));
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaNonce, setCaptchaNonce] = useState(0);
   const configured = isSupabaseConfigured();
+  const turnstileKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || null;
 
   const getClient = useCallback(() => {
     if (!isSupabaseConfigured()) {
@@ -166,6 +170,11 @@ export function AdminLoginForm({
 
   async function handlePasswordSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (turnstileKey && !captchaToken) {
+      setError("Selesaikan verifikasi captcha terlebih dahulu.");
+      return;
+    }
+
     setBusy(true);
     setError(null);
 
@@ -174,12 +183,18 @@ export function AdminLoginForm({
       const { data, error: signInError } = await client.auth.signInWithPassword({
         email: email.trim(),
         password,
+        options: captchaToken ? { captchaToken } : undefined,
       });
 
       if (signInError) throw signInError;
       await prepareAdminSession(client, data.user.id);
     } catch (caught) {
-      setError(errorText(caught));
+      const text = errorText(caught);
+      setError(text);
+      if (turnstileKey) {
+        setCaptchaToken(null);
+        setCaptchaNonce((value) => value + 1);
+      }
     } finally {
       setBusy(false);
     }
@@ -320,6 +335,9 @@ export function AdminLoginForm({
                   disabled={busy || !configured}
                 />
               </label>
+              {turnstileKey ? (
+                <Turnstile key={captchaNonce} siteKey={turnstileKey} onToken={setCaptchaToken} />
+              ) : null}
               <Button type="submit" block disabled={busy || !configured}>
                 {busy ? "Memeriksa..." : "Masuk"}
               </Button>
