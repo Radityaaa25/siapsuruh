@@ -73,6 +73,10 @@ const NOTIF_ICON: Record<string, string> = {
   dispute_resolved: "gavel",
   job_review_approved: "check-circle",
   job_review_rejected: "x",
+  account_suspended: "shield",
+  account_suspension_removed: "shield-check",
+  identity_verified: "shield-check",
+  identity_rejected: "x",
 };
 
 const NOTIF_TITLE: Record<string, string> = {
@@ -87,6 +91,10 @@ const NOTIF_TITLE: Record<string, string> = {
   dispute_resolved: "Sengketa diselesaikan",
   job_review_approved: "Tugas disetujui admin",
   job_review_rejected: "Tugas ditolak admin",
+  account_suspended: "Akunmu disuspensi",
+  account_suspension_removed: "Suspensi akunmu dicabut",
+  identity_verified: "Identitasmu terverifikasi",
+  identity_rejected: "Verifikasi identitas ditolak",
 };
 
 function num(value: number | string | null | undefined): number {
@@ -344,11 +352,22 @@ function mapNotification(row: NotificationRow): Notification {
       : row.kind === "job_review_rejected"
         ? "Ditolak admin"
         : null;
+  const adminNote =
+    row.kind === "account_suspended" || row.kind === "account_suspension_removed"
+      ? typeof payload.reason === "string" && payload.reason.trim()
+        ? payload.reason
+        : null
+      : row.kind === "identity_verified" || row.kind === "identity_rejected"
+        ? typeof payload.note === "string" && payload.note.trim()
+          ? payload.note
+          : null
+        : null;
+  const note = reviewNote ?? adminNote;
   const body =
     amount > 0
       ? `${title} · ${new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(amount)}`
-      : reviewNote
-        ? `${title} · ${reviewNote}`
+      : note
+        ? `${title} · ${note}`
         : title;
   const isOffer = row.kind.startsWith("offer");
   return {
@@ -365,7 +384,11 @@ function mapNotification(row: NotificationRow): Notification {
           ? "success"
           : row.kind.includes("review_rejected")
             ? "danger"
-            : "info",
+            : row.kind === "account_suspended" || row.kind === "identity_rejected"
+              ? "danger"
+              : row.kind === "account_suspension_removed" || row.kind === "identity_verified"
+                ? "success"
+                : "info",
     read: row.read_at !== null,
     href: jobId ? `/tugas/${jobId}${isOffer ? "/chat" : ""}` : undefined,
   };
