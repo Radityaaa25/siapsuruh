@@ -122,7 +122,7 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
           <Link className="icon-btn" href="/beranda" aria-label="Kembali">
             <Icon name="arrow-left" />
           </Link>
-          <div className="topbar-title" style={{ fontSize: 18 }}>
+          <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
             Tugas Baru
           </div>
         </div>
@@ -137,7 +137,10 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
             <Icon name="bolt" />
           </span>
           <div>
-            <div className="strong" style={{ fontSize: 14.5, color: "var(--on-primary-soft)" }}>
+            <div
+              className="strong"
+              style={{ fontSize: "0.9062rem", color: "var(--on-primary-soft)" }}
+            >
               Tulis aja dengan bahasa sehari-hari.
             </div>
             <p className="tiny mt-4" style={{ color: "var(--on-primary-soft)", opacity: 0.8 }}>
@@ -274,7 +277,7 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
               <Icon name={mode === "online" ? "bolt" : "map-pin"} />
             </span>
             <div className="grow">
-              <div className="strong" style={{ fontSize: 14 }}>
+              <div className="strong" style={{ fontSize: "0.875rem" }}>
                 Jenis pekerjaan
               </div>
               <p className="tiny mt-2">
@@ -311,7 +314,7 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
               <Icon name="wallet" />
             </span>
             <div className="grow">
-              <div className="strong" style={{ fontSize: 14 }}>
+              <div className="strong" style={{ fontSize: "0.875rem" }}>
                 Metode pembayaran
               </div>
               <p className="tiny mt-2">
@@ -356,7 +359,7 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
               <Icon name="map-pin" />
             </span>
             <div className="grow">
-              <div className="strong" style={{ fontSize: 14 }}>
+              <div className="strong" style={{ fontSize: "0.875rem" }}>
                 Lokasi tugas
               </div>
               <p className="tiny mt-2">
@@ -384,7 +387,7 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
               <Icon name="shield-check" />
             </span>
             <div className="grow">
-              <div className="strong" style={{ fontSize: 14 }}>
+              <div className="strong" style={{ fontSize: "0.875rem" }}>
                 Dana &amp; keamanan
               </div>
               <p className="tiny mt-2">

@@ -122,7 +122,7 @@ export function BayarClient() {
             <Icon name="arrow-left" />
           </Link>
           <div>
-            <div className="topbar-title" style={{ fontSize: 18 }}>
+            <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
               Bayar Tugas
             </div>
             <div className="topbar-sub">Dana masuk escrow setelah pembayaran lunas</div>

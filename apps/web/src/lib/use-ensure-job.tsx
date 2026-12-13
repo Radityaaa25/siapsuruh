@@ -37,7 +37,7 @@ export function JobPageLoading() {
     <>
       <div className="topbar">
         <div className="row gap-10">
-          <span className="topbar-title" style={{ fontSize: 16 }}>
+          <span className="topbar-title" style={{ fontSize: "1rem" }}>
             Memuat tugas…
           </span>
         </div>

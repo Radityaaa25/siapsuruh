@@ -70,6 +70,8 @@ export type JobStopRow = {
 
 export type ProofRow = {
   job_id: string;
+  uploader_id: string;
+  kind: string;
   storage_path: string;
   file_name: string | null;
   stop_id: string | null;

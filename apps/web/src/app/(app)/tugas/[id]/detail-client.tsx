@@ -59,7 +59,7 @@ export function TugasDetailClient() {
             <Link className="icon-btn" href="/beranda" aria-label="Kembali">
               <Icon name="arrow-left" />
             </Link>
-            <span className="topbar-title" style={{ fontSize: 16 }}>
+            <span className="topbar-title" style={{ fontSize: "1rem" }}>
               Detail Tugas
             </span>
           </div>
@@ -148,7 +148,7 @@ export function TugasDetailClient() {
           <Link className="icon-btn" href="/beranda" aria-label="Kembali">
             <Icon name="arrow-left" />
           </Link>
-          <span className="topbar-title" style={{ fontSize: 16 }}>
+          <span className="topbar-title" style={{ fontSize: "1rem" }}>
             Detail Tugas
           </span>
         </div>
@@ -248,7 +248,7 @@ export function TugasDetailClient() {
                       <Icon name={stop.kind === "destination" ? "map-pin" : "package"} />
                     </span>
                     <div className="grow">
-                      <div className="strong" style={{ fontSize: 14.5 }}>
+                      <div className="strong" style={{ fontSize: "0.9062rem" }}>
                         {index + 1}. {stop.label}
                       </div>
                       {stop.area ? <div className="tiny">{stop.area}</div> : null}
@@ -266,7 +266,7 @@ export function TugasDetailClient() {
                   </div>
                 ))}
                 {job.routeDistanceM ? (
-                  <div className="notice notice--neutral mt-8" style={{ fontSize: 12.5 }}>
+                  <div className="notice notice--neutral mt-8" style={{ fontSize: "0.7812rem" }}>
                     <Icon name="navigation" />
                     <span>Perkiraan jarak rute ± {(job.routeDistanceM / 1000).toFixed(1)} km.</span>
                   </div>
@@ -278,7 +278,7 @@ export function TugasDetailClient() {
                   <Icon name="map-pin" />
                 </span>
                 <div className="grow">
-                  <div className="strong" style={{ fontSize: 14.5 }}>
+                  <div className="strong" style={{ fontSize: "0.9062rem" }}>
                     ± {job.distanceM} m dari {job.area.split(",")[0]}
                   </div>
                   <div className="tiny">
@@ -370,7 +370,7 @@ export function TugasDetailClient() {
               <span style={{ color: "var(--primary-ink)" }}>
                 <Icon name="shield-check" />
               </span>
-              <span className="strong" style={{ fontSize: 14 }}>
+              <span className="strong" style={{ fontSize: "0.875rem" }}>
                 Escrow aman
               </span>
             </div>
@@ -386,11 +386,11 @@ export function TugasDetailClient() {
               <span style={{ color: "var(--tier-gold)" }}>
                 <Icon name="sparkles" />
               </span>
-              <span className="strong" style={{ fontSize: 14 }}>
+              <span className="strong" style={{ fontSize: "0.875rem" }}>
                 {isRequester ? "Tips untuk Requester" : "Tips diterima"}
               </span>
             </div>
-            <ul className="checklist checklist--readonly" style={{ fontSize: 13 }}>
+            <ul className="checklist checklist--readonly" style={{ fontSize: "0.8125rem" }}>
               {isRequester ? (
                 <>
                   <li>

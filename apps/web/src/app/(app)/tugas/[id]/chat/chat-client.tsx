@@ -162,7 +162,7 @@ export function ChatClient() {
 
   const chatPanel = (
     <Card className="card--pad">
-      <div className="notice notice--neutral mb-12" style={{ fontSize: 12.5 }}>
+      <div className="notice notice--neutral mb-12" style={{ fontSize: "0.7812rem" }}>
         <Icon name="lock" />
         <span>Demi keamanan, jangan bagikan nomor telepon atau tautan pembayaran di chat.</span>
       </div>
@@ -287,7 +287,7 @@ export function ChatClient() {
             <Icon name="map-pin" />
           </span>
           <div className="grow">
-            <div className="strong" style={{ fontSize: 14 }}>
+            <div className="strong" style={{ fontSize: "0.875rem" }}>
               {job.location}
             </div>
             <div className="tiny">{job.area}</div>
@@ -358,7 +358,7 @@ export function ChatClient() {
             <Icon name="arrow-left" />
           </Link>
           <div>
-            <div className="topbar-title" style={{ fontSize: 16 }}>
+            <div className="topbar-title" style={{ fontSize: "1rem" }}>
               {job.title}
             </div>
             <div className="row gap-4 tiny">
@@ -422,7 +422,7 @@ export function ChatClient() {
                 <Icon name={CATEGORY_ICON[job.category] ?? "package"} />
               </span>
               <div>
-                <div className="strong" style={{ fontSize: 14 }}>
+                <div className="strong" style={{ fontSize: "0.875rem" }}>
                   {job.title}
                 </div>
                 <div className="tiny">
@@ -433,7 +433,7 @@ export function ChatClient() {
             <div className="detail-price mt-12">
               <div>
                 <div className="dp-label">Imbalan</div>
-                <div className="dp-value" style={{ fontSize: 20 }}>
+                <div className="dp-value" style={{ fontSize: "1.25rem" }}>
                   {formatRupiah(job.price)}
                 </div>
               </div>
@@ -457,7 +457,7 @@ export function ChatClient() {
               <span style={{ color: "var(--primary-ink)" }}>
                 <Icon name="lock" />
               </span>
-              <span className="strong" style={{ fontSize: 14 }}>
+              <span className="strong" style={{ fontSize: "0.875rem" }}>
                 Akses bertahap
               </span>
             </div>

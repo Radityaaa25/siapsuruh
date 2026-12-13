@@ -27,7 +27,9 @@ export default function PrivasiPage() {
         <Badge variant="primary" icon="lock">
           Privasi
         </Badge>
-        <h1 style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.6px", marginTop: 12 }}>
+        <h1
+          style={{ fontSize: "1.875rem", fontWeight: 800, letterSpacing: "-0.6px", marginTop: 12 }}
+        >
           Kebijakan Privasi
         </h1>
         <p className="mt-8">

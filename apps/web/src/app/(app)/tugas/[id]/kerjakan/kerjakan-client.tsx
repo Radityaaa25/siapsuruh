@@ -175,7 +175,7 @@ export function KerjakanClient() {
           <span className="cam-ico">
             <Icon name="camera" />
           </span>
-          <span className="strong" style={{ color: "var(--text)", fontSize: 14.5 }}>
+          <span className="strong" style={{ color: "var(--text)", fontSize: "0.9062rem" }}>
             Ambil Foto Bukti
           </span>
           <span className="tiny">Harus diambil langsung dari kamera (tidak bisa dari galeri)</span>
@@ -241,7 +241,7 @@ export function KerjakanClient() {
             <span className="cam-ico">
               <Icon name="camera" />
             </span>
-            <span className="strong" style={{ color: "var(--text)", fontSize: 14.5 }}>
+            <span className="strong" style={{ color: "var(--text)", fontSize: "0.9062rem" }}>
               Foto saat tiba di tujuan
             </span>
             <span className="tiny">Wajib untuk tugas dengan rute dua lokasi.</span>
@@ -283,7 +283,7 @@ export function KerjakanClient() {
         <span className="cam-ico">
           <Icon name="upload-file" />
         </span>
-        <span className="strong" style={{ color: "var(--text)", fontSize: 14.5 }}>
+        <span className="strong" style={{ color: "var(--text)", fontSize: "0.9062rem" }}>
           Pilih file gambar hasil kerja
         </span>
         <span className="tiny">
@@ -335,7 +335,7 @@ export function KerjakanClient() {
           </div>
         </div>
       ))}
-      <div className="notice notice--info mt-12" style={{ fontSize: 12.5 }}>
+      <div className="notice notice--info mt-12" style={{ fontSize: "0.7812rem" }}>
         <Icon name="lock" />
         <span>Pratinjau hasil kerja diberi watermark sampai Requester mengonfirmasi.</span>
       </div>
@@ -350,7 +350,7 @@ export function KerjakanClient() {
             <Icon name="arrow-left" />
           </Link>
           <div>
-            <div className="topbar-title" style={{ fontSize: 18 }}>
+            <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
               Kerjakan Tugas
             </div>
             <div className="topbar-sub">Centang checklist dan unggah bukti</div>

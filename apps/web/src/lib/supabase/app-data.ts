@@ -567,6 +567,8 @@ export async function loadRemoteState(
     list.push({
       label: proofLabel(proof.file_name, proof.storage_path),
       stopId: proof.stop_id ?? undefined,
+      uploaderId: proof.uploader_id,
+      kind: proof.kind,
     });
     proofMap.set(proof.job_id, list);
   }
@@ -668,6 +670,8 @@ export async function fetchJobById(
     proofs: proofs.map((proof) => ({
       label: proofLabel(proof.file_name, proof.storage_path),
       stopId: proof.stop_id ?? undefined,
+      uploaderId: proof.uploader_id,
+      kind: proof.kind,
     })),
     stops,
     photos: mapPhotoUrls(row, photoUrls),

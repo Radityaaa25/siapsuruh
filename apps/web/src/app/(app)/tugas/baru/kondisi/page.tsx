@@ -17,7 +17,7 @@ export default function KondisiPage() {
             <Icon name="arrow-left" />
           </Link>
           <div>
-            <div className="topbar-title" style={{ fontSize: 18 }}>
+            <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
               Kondisi Khusus Posting
             </div>
             <div className="topbar-sub">Empat keadaan yang harus ditangani dengan ramah</div>

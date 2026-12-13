@@ -339,7 +339,7 @@ export function BerandaClient() {
                   <span style={{ color: "var(--primary-ink)" }}>
                     <Icon name="shield-check" />
                   </span>
-                  <span className="strong" style={{ fontSize: 14 }}>
+                  <span className="strong" style={{ fontSize: "0.875rem" }}>
                     Ingat keselamatan
                   </span>
                 </div>
@@ -356,7 +356,7 @@ export function BerandaClient() {
 
               <Card className="card--pad">
                 <div className="row--between mb-8">
-                  <h2 style={{ fontSize: 15 }}>Butuh bantuan cepat?</h2>
+                  <h2 style={{ fontSize: "0.9375rem" }}>Butuh bantuan cepat?</h2>
                 </div>
                 <p className="small muted" style={{ lineHeight: 1.5 }}>
                   Tulis kebutuhanmu, AI kami rapikan jadi tugas yang jelas.

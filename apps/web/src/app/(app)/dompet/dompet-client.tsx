@@ -19,8 +19,20 @@ export function DompetClient({ demoMode = true }: { demoMode?: boolean }) {
   const [showWithdraw, setShowWithdraw] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState("50000");
   const [withdrawing, setWithdrawing] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [filter, setFilter] = useState<"all" | "in" | "out" | "escrow" | "fee">("all");
+  const [showAll, setShowAll] = useState(false);
 
   const MIN_WITHDRAW = 10_000;
+  const filteredLedger = state.ledger.filter((entry) => filter === "all" || entry.tone === filter);
+  const visibleLedger = showAll ? filteredLedger : filteredLedger.slice(0, 8);
+  const FILTERS: { id: typeof filter; label: string }[] = [
+    { id: "all", label: "Semua" },
+    { id: "in", label: "Masuk" },
+    { id: "out", label: "Keluar" },
+    { id: "escrow", label: "Escrow" },
+    { id: "fee", label: "Biaya" },
+  ];
 
   async function handleWithdraw() {
     if (withdrawing) return;
@@ -189,7 +201,7 @@ export function DompetClient({ demoMode = true }: { demoMode?: boolean }) {
               <div>
                 <div
                   className="row gap-6"
-                  style={{ fontSize: 12.5, fontWeight: 600, opacity: 0.8 }}
+                  style={{ fontSize: "0.7812rem", fontWeight: 600, opacity: 0.8 }}
                 >
                   <Icon name="star-fill" className="icon--sm" /> Total poin kamu
                 </div>
@@ -197,7 +209,7 @@ export function DompetClient({ demoMode = true }: { demoMode?: boolean }) {
                   {state.points}{" "}
                   <span
                     style={{
-                      fontSize: 14,
+                      fontSize: "0.875rem",
                       fontWeight: 600,
                       color: "var(--on-secondary-container)",
                     }}
@@ -245,16 +257,31 @@ export function DompetClient({ demoMode = true }: { demoMode?: boolean }) {
           <Card className="card--pad">
             <div className="card-head">
               <h2>Riwayat transaksi</h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => toast.info("Filter riwayat dibuka.")}
-              >
-                <Icon name="filter" /> Filter
+              <Button variant="ghost" size="sm" onClick={() => setShowFilters((value) => !value)}>
+                <Icon name="filter" />{" "}
+                {filter === "all" ? "Filter" : FILTERS.find((item) => item.id === filter)?.label}
               </Button>
             </div>
+            {showFilters ? (
+              <div className="row gap-6 mb-8" style={{ flexWrap: "wrap" }}>
+                {FILTERS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`chip${filter === item.id ? " is-active" : ""}`}
+                    style={{ minHeight: 32, padding: "0 12px", fontSize: "0.75rem" }}
+                    onClick={() => {
+                      setFilter(item.id);
+                      setShowAll(false);
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div>
-              {state.ledger.map((entry) => (
+              {visibleLedger.map((entry) => (
                 <div className="tx-row" key={entry.id}>
                   <span className={`tx-ico tx-ico--${entry.tone}`}>
                     <Icon name={TX_ICON[entry.tone] ?? "payments"} />
@@ -272,16 +299,27 @@ export function DompetClient({ demoMode = true }: { demoMode?: boolean }) {
                   </div>
                 </div>
               ))}
+              {visibleLedger.length === 0 ? (
+                <div className="empty" style={{ padding: "20px 8px" }}>
+                  <div className="empty-icon">
+                    <Icon name="payments" />
+                  </div>
+                  <h3>Belum ada transaksi</h3>
+                  <p>Coba pilih filter lain atau selesaikan tugas pertamamu.</p>
+                </div>
+              ) : null}
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              block
-              className="mt-8"
-              onClick={() => toast.info("Memuat transaksi lebih lama…")}
-            >
-              Lihat semua transaksi
-            </Button>
+            {filteredLedger.length > 8 ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                block
+                className="mt-8"
+                onClick={() => setShowAll((value) => !value)}
+              >
+                {showAll ? "Tampilkan lebih sedikit" : `Lihat semua (${filteredLedger.length})`}
+              </Button>
+            ) : null}
           </Card>
         </div>
 

@@ -197,7 +197,7 @@ export function PratinjauClient() {
               <Icon name="arrow-left" />
             </Link>
             <div>
-              <div className="topbar-title" style={{ fontSize: 18 }}>
+              <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
                 Pratinjau Tugas AI
               </div>
               <div className="topbar-sub">Periksa dan edit sebelum tayang</div>
@@ -239,7 +239,7 @@ export function PratinjauClient() {
             <Link className="icon-btn" href="/tugas/baru" aria-label="Kembali">
               <Icon name="arrow-left" />
             </Link>
-            <div className="topbar-title" style={{ fontSize: 18 }}>
+            <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
               Pratinjau Tugas AI
             </div>
           </div>
@@ -268,7 +268,7 @@ export function PratinjauClient() {
             <Link className="icon-btn" href="/tugas/baru" aria-label="Kembali">
               <Icon name="arrow-left" />
             </Link>
-            <div className="topbar-title" style={{ fontSize: 18 }}>
+            <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
               Perlu Diubah
             </div>
           </div>
@@ -327,7 +327,7 @@ export function PratinjauClient() {
             <Icon name="arrow-left" />
           </Link>
           <div>
-            <div className="topbar-title" style={{ fontSize: 18 }}>
+            <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
               Pratinjau Tugas AI
             </div>
             <div className="topbar-sub">Periksa dan edit sebelum tayang</div>
@@ -363,7 +363,7 @@ export function PratinjauClient() {
               onChange={(event) => setTitle(event.target.value)}
               maxLength={80}
               aria-label="Judul tugas"
-              style={{ fontSize: 20, fontWeight: 700, fontFamily: "var(--font-display)" }}
+              style={{ fontSize: "1.25rem", fontWeight: 700, fontFamily: "var(--font-display)" }}
             />
             <p className="small muted mt-8">{state.draft.text}</p>
             {state.draft.photos?.length ? (
@@ -702,7 +702,7 @@ export function PratinjauClient() {
 
         <aside className="stack-lg sticky-col">
           <Card className="card--pad">
-            <h2 className="mb-12" style={{ fontSize: 15 }}>
+            <h2 className="mb-12" style={{ fontSize: "0.9375rem" }}>
               Ringkasan
             </h2>
             <div className="row--between small">
@@ -719,7 +719,7 @@ export function PratinjauClient() {
               <span className="muted">Saldo kamu</span>
               <strong>{formatRupiah(state.balance)}</strong>
             </div>
-            <div className="notice notice--success mt-12" style={{ fontSize: 12.5 }}>
+            <div className="notice notice--success mt-12" style={{ fontSize: "0.7812rem" }}>
               <Icon name="shield-check" />
               <span>Dana baru dikunci setelah tugas diambil Solver.</span>
             </div>

@@ -134,7 +134,7 @@ export function NotifikasiClient() {
             <Icon name="arrow-left" />
           </Link>
           <div className="row gap-8">
-            <div className="topbar-title" style={{ fontSize: 18 }}>
+            <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
               Notifikasi
             </div>
             {unread > 0 ? <Badge variant="primary">{unread}</Badge> : null}
@@ -155,7 +155,7 @@ export function NotifikasiClient() {
               <Icon name="install-mobile" />
             </span>
             <div className="grow">
-              <div className="strong" style={{ fontSize: 14 }}>
+              <div className="strong" style={{ fontSize: "0.875rem" }}>
                 Untuk notifikasi push, pasang Siapsuruh ke Home Screen
               </div>
               <div className="tiny">

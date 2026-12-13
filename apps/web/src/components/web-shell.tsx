@@ -12,6 +12,9 @@ export function WebShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { state, unread } = useDemo();
+  const taskCount = state.mine.filter(
+    (job) => job.status !== "completed" && job.status !== "cancelled",
+  ).length;
 
   const taskFlow = /^\/tugas\/(?!baru(?:\/|$))/.test(pathname);
   const preview = pathname === "/tugas/baru/pratinjau";
@@ -39,6 +42,7 @@ export function WebShell({ children }: { children: ReactNode }) {
       balance={formatRupiah(state.balance)}
       points={state.points}
       unread={unread}
+      taskCount={taskCount}
       noBottom={noBottom}
       onSignOut={signOut}
     >

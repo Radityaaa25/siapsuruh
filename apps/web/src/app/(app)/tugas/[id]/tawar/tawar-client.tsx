@@ -106,7 +106,7 @@ export function TawarClient() {
             <Icon name="arrow-left" />
           </Link>
           <div>
-            <div className="topbar-title" style={{ fontSize: 18 }}>
+            <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
               Tawar Harga
             </div>
             <div className="topbar-sub">Putaran {existing ? 2 : 1} dari 3</div>
@@ -124,7 +124,7 @@ export function TawarClient() {
               <Icon name={CATEGORY_ICON[job.category] ?? "package"} />
             </span>
             <div>
-              <div className="strong" style={{ fontSize: 14.5 }}>
+              <div className="strong" style={{ fontSize: "0.9062rem" }}>
                 {job.title}
               </div>
               <div className="tiny">
@@ -142,14 +142,14 @@ export function TawarClient() {
             <Avatar variant="teal">{state.profile.initials}</Avatar>
             <div className="grow">
               <div className="row--between">
-                <span className="strong" style={{ fontSize: 14 }}>
+                <span className="strong" style={{ fontSize: "0.875rem" }}>
                   Tawaranmu
                 </span>
                 <Badge variant="warning">putaran 1/3</Badge>
               </div>
               {existing.message ? <p className="small mt-4">“{existing.message}”</p> : null}
               <div className="row gap-8 mt-8">
-                <span className="price" style={{ fontSize: 20 }}>
+                <span className="price" style={{ fontSize: "1.25rem" }}>
                   {formatRupiah(existing.amount)}
                 </span>
                 <Badge variant="outline">menunggu jawaban</Badge>
@@ -162,7 +162,7 @@ export function TawarClient() {
       <form className="stack-lg" onSubmit={(event) => event.preventDefault()}>
         <Card className="card--pad">
           <div className="row--between mb-12">
-            <h2 style={{ fontSize: 15 }}>Buat tawaran baru</h2>
+            <h2 style={{ fontSize: "0.9375rem" }}>Buat tawaran baru</h2>
             <span className="points-pill">
               <Icon name="star-fill" /> +{job.points} poin
             </span>
@@ -202,7 +202,7 @@ export function TawarClient() {
                   paddingLeft: 42,
                   fontFamily: "var(--font-display)",
                   fontWeight: 700,
-                  fontSize: 18,
+                  fontSize: "1.125rem",
                 }}
               />
             </div>

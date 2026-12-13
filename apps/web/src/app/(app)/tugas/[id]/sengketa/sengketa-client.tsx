@@ -3,7 +3,7 @@
 import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
@@ -32,11 +32,13 @@ export function SengketaClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
-  const { openDispute } = useDemo();
+  const { openDispute, uploadDisputeEvidence, userId } = useDemo();
   const { job, loading } = useEnsureJob(id);
   const [reason, setReason] = useState<(typeof REASONS)[number]["id"]>("hasil-tidak-sesuai");
   const [chronology, setChronology] = useState(job?.dispute?.chronology ?? "");
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const evidenceInputRef = useRef<HTMLInputElement>(null);
 
   if (!job && loading) return <JobPageLoading />;
 
@@ -71,6 +73,12 @@ export function SengketaClient() {
 
   const existing = job.dispute;
   const canSubmit = job.status === "submitted";
+  const myProofs = (job.proofs ?? []).filter(
+    (proof) => proof.uploaderId === userId || !proof.uploaderId,
+  );
+  const solverProofs = (job.proofs ?? []).filter(
+    (proof) => Boolean(proof.uploaderId) && proof.uploaderId !== userId,
+  );
 
   async function submit() {
     if (busy) return;
@@ -90,6 +98,21 @@ export function SengketaClient() {
     }
   }
 
+  async function handleEvidence(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || uploading) return;
+    setUploading(true);
+    try {
+      await uploadDisputeEvidence(id, file);
+      toast.success("Bukti sengketa diunggah.");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setUploading(false);
+    }
+  }
+
   return (
     <>
       <div className="topbar">
@@ -98,7 +121,7 @@ export function SengketaClient() {
             <Icon name="arrow-left" />
           </Link>
           <div>
-            <div className="topbar-title" style={{ fontSize: 18 }}>
+            <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
               Pusat Sengketa
             </div>
             <div className="topbar-sub">Admin akan meninjau bukti dari kedua pihak</div>
@@ -177,32 +200,62 @@ export function SengketaClient() {
       <div className="grid-2--even mb-16">
         <Card className="card--pad">
           <div className="card-head">
-            <h2 style={{ fontSize: 14 }}>Bukti Requester</h2>
-            <Badge variant="outline">Milikmu</Badge>
+            <h2 style={{ fontSize: "0.875rem" }}>Bukti Requester</h2>
+            <Badge variant="outline">{myProofs.length} file</Badge>
           </div>
+          <input
+            ref={evidenceInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            hidden
+            onChange={handleEvidence}
+          />
           <button
             type="button"
             className="camera-box"
             style={{ minHeight: 110, width: "100%" }}
-            onClick={() => toast.info("Unggah bukti dari galeri (maks 3 foto).")}
+            onClick={() => evidenceInputRef.current?.click()}
+            disabled={uploading}
           >
             <span className="cam-ico" style={{ width: 44, height: 44 }}>
               <Icon name="upload" className="icon--sm" />
             </span>
             <span className="small strong" style={{ color: "var(--text)" }}>
-              Tambah bukti
+              {uploading ? "Mengunggah…" : "Tambah bukti"}
             </span>
-            <span className="tiny">Foto / screenshot</span>
+            <span className="tiny">Foto / screenshot · JPG, PNG, WebP</span>
           </button>
+          {myProofs.length ? (
+            <ul className="stack-sm small mt-12">
+              {myProofs.map((proof) => (
+                <li className="row gap-6" key={`${proof.stopId ?? "no-stop"}-${proof.label}`}>
+                  <Icon name="image" className="icon--sm" />
+                  <span className="grow">{proof.label}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </Card>
         <Card className="card--pad">
           <div className="card-head">
-            <h2 style={{ fontSize: 14 }}>Bukti Solver</h2>
+            <h2 style={{ fontSize: "0.875rem" }}>Bukti Solver</h2>
             <Badge variant="outline">Dari {job.solver?.name ?? "Solver"}</Badge>
           </div>
-          <div className="photo-thumb" style={{ minHeight: 110 }}>
-            <Icon name="image" className="icon--lg" />
-          </div>
+          {solverProofs.length ? (
+            <ul className="stack-sm small">
+              {solverProofs.map((proof) => (
+                <li className="row gap-6" key={`${proof.stopId ?? "no-stop"}-${proof.label}`}>
+                  <Icon name="image" className="icon--sm" />
+                  <span className="grow">{proof.label}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="photo-thumb" style={{ minHeight: 110 }}>
+              <Icon name="image" className="icon--lg" />
+              <span className="tiny">Belum ada bukti dari solver</span>
+            </div>
+          )}
         </Card>
       </div>
 
@@ -234,7 +287,7 @@ export function SengketaClient() {
             </strong>
           </div>
         </div>
-        <div className="notice notice--neutral mt-12" style={{ fontSize: 12.5 }}>
+        <div className="notice notice--neutral mt-12" style={{ fontSize: "0.7812rem" }}>
           <Icon name="scale" />
           <span>
             Keputusan mengikuti bukti dan checklist. Semua aksi admin tercatat di audit log yang

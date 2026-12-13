@@ -83,6 +83,7 @@ type PaymentMethod = "escrow" | "cod";
 type DemoContextValue = {
   state: DemoState;
   hydrated: boolean;
+  userId: string;
   unread: number;
   feedHasMore: boolean;
   refresh: () => void;
@@ -111,6 +112,7 @@ type DemoContextValue = {
   checkIn: (jobId: string, lat: number, lng: number, accuracy?: number) => Promise<void>;
   toggleChecklist: (jobId: string, itemId: string) => void;
   uploadProof: (jobId: string, file: File, stopId?: string) => Promise<void>;
+  uploadDisputeEvidence: (jobId: string, file: File) => Promise<void>;
   submitProofLink: (jobId: string, url: string, stopId?: string) => Promise<void>;
   submitProof: (jobId: string) => Promise<void>;
   confirmJob: (jobId: string) => Promise<void>;
@@ -124,6 +126,8 @@ type DemoContextValue = {
   unblockUser: (userId: string) => Promise<void>;
   reportJob: (jobId: string, reason: string, note?: string) => Promise<void>;
   startIdentityVerification: () => Promise<string>;
+  completeDemoIdentity: () => Promise<void>;
+  completeDemoPhone: () => Promise<void>;
   topup: (amount: number) => void;
   redeem: (points: number) => Promise<void>;
   withdraw: (amount: number) => Promise<void>;
@@ -826,6 +830,44 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [remoteContext, refreshRemote],
   );
 
+  const uploadDisputeEvidence = useCallback(
+    async (jobId: string, file: File): Promise<void> => {
+      if (remoteContext()) {
+        const normalized = await normalizeImageFile(file);
+        const data = await fileToBase64(normalized);
+        const response = await fetch("/api/disputes/evidence", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            jobId,
+            fileName: normalized.name,
+            contentType: normalized.type,
+            data,
+          }),
+        });
+        const json = (await response.json()) as { path?: string; error?: string };
+        if (!response.ok || !json.path)
+          throw new Error(json.error ?? "Gagal mengunggah bukti sengketa.");
+        await refreshRemote();
+        return;
+      }
+      const label = file.name ? `Bukti · ${file.name}` : "Bukti sengketa";
+      setState((prev) => ({
+        ...prev,
+        mine: prev.mine.map((job) =>
+          job.id === jobId
+            ? {
+                ...job,
+                proofs: [...(job.proofs ?? []), { label, uploaderId: "demo", kind: "photo" }],
+                proofPhotos: [...(job.proofPhotos ?? []), label],
+              }
+            : job,
+        ),
+      }));
+    },
+    [remoteContext, refreshRemote],
+  );
+
   const submitProofLink = useCallback(
     async (jobId: string, url: string, stopId?: string): Promise<void> => {
       const link = url.trim();
@@ -1174,6 +1216,55 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     return json.redirectUrl;
   }, [remoteContext]);
 
+  const completeDemoIdentity = useCallback(async () => {
+    const ctx = remoteContext();
+    if (ctx) {
+      await refreshRemote();
+      return;
+    }
+    setState((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, verified: true, identityStatus: "verified" },
+      notifications: [
+        {
+          id: uid("notif"),
+          title: "Identitas terverifikasi",
+          body: "KTP dan wajahmu sudah cocok. Badge terverifikasi aktif di profil.",
+          time: "Baru saja",
+          icon: "check-circle",
+          tone: "success",
+          read: false,
+          href: "/profil",
+        },
+        ...prev.notifications,
+      ],
+    }));
+  }, [remoteContext, refreshRemote]);
+
+  const completeDemoPhone = useCallback(async () => {
+    if (remoteContext()) {
+      await refreshRemote();
+      return;
+    }
+    setState((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, phoneVerified: true },
+      notifications: [
+        {
+          id: uid("notif"),
+          title: "Nomor telepon terverifikasi",
+          body: "Nomor teleponmu sekarang aktif untuk keamanan tugas offline.",
+          time: "Baru saja",
+          icon: "install-mobile",
+          tone: "success",
+          read: false,
+          href: "/profil",
+        },
+        ...prev.notifications,
+      ],
+    }));
+  }, [remoteContext, refreshRemote]);
+
   const topup = useCallback(
     (amount: number) => {
       if (remoteContext()) {
@@ -1348,11 +1439,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     () => state.notifications.filter((item) => !item.read).length,
     [state.notifications],
   );
+  const userId = remoteUserId ?? "demo";
 
   const value = useMemo<DemoContextValue>(
     () => ({
       state,
       hydrated,
+      userId,
       unread,
       feedHasMore,
       refresh,
@@ -1371,6 +1464,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       checkIn,
       toggleChecklist,
       uploadProof,
+      uploadDisputeEvidence,
       submitProofLink,
       submitProof,
       confirmJob,
@@ -1384,6 +1478,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       unblockUser,
       reportJob,
       startIdentityVerification,
+      completeDemoIdentity,
+      completeDemoPhone,
       topup,
       redeem,
       withdraw,
@@ -1397,6 +1493,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [
       state,
       hydrated,
+      userId,
       unread,
       feedHasMore,
       refresh,
@@ -1415,6 +1512,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       checkIn,
       toggleChecklist,
       uploadProof,
+      uploadDisputeEvidence,
       submitProofLink,
       submitProof,
       confirmJob,
@@ -1428,6 +1526,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       unblockUser,
       reportJob,
       startIdentityVerification,
+      completeDemoIdentity,
+      completeDemoPhone,
       topup,
       redeem,
       withdraw,

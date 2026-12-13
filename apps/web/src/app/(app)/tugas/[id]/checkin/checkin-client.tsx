@@ -151,7 +151,7 @@ export function CheckinClient() {
             <Icon name="arrow-left" />
           </Link>
           <div>
-            <div className="topbar-title" style={{ fontSize: 18 }}>
+            <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
               Check-in Lokasi
             </div>
             <div className="topbar-sub">Pastikan kamu berada di titik tugas</div>
@@ -210,7 +210,7 @@ export function CheckinClient() {
             <Icon name="my-location" />
           </span>
           <div className="grow">
-            <div className="strong" style={{ fontSize: 15 }}>
+            <div className="strong" style={{ fontSize: "0.9375rem" }}>
               {distance === null
                 ? "Ambil lokasi untuk melihat jarak"
                 : `Kamu ${formatDistance(distance)} dari lokasi`}
@@ -237,7 +237,7 @@ export function CheckinClient() {
         {distance !== null ? (
           <div
             className={`notice ${inRange ? "notice--success" : "notice--warning"} mt-12`}
-            style={{ fontSize: 12.5 }}
+            style={{ fontSize: "0.7812rem" }}
           >
             <Icon name={inRange ? "check-circle" : "warning"} />
             <span>
@@ -255,7 +255,7 @@ export function CheckinClient() {
             <Icon name="map-pin" />
           </span>
           <div className="grow">
-            <div className="strong" style={{ fontSize: 14.5 }}>
+            <div className="strong" style={{ fontSize: "0.9062rem" }}>
               {job.location}
             </div>
             <div className="tiny">{job.area}</div>
@@ -277,7 +277,7 @@ export function CheckinClient() {
               <Icon name="warning" />
             </span>
             <div>
-              <div className="strong" style={{ fontSize: 14 }}>
+              <div className="strong" style={{ fontSize: "0.875rem" }}>
                 Kalau terlalu jauh
               </div>
               <div className="tiny mt-4">
@@ -301,7 +301,7 @@ export function CheckinClient() {
               <Icon name="my-location" />
             </span>
             <div>
-              <div className="strong" style={{ fontSize: 14 }}>
+              <div className="strong" style={{ fontSize: "0.875rem" }}>
                 Kalau GPS lemah
               </div>
               <div className="tiny mt-4">
