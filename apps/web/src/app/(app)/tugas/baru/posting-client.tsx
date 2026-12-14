@@ -10,23 +10,10 @@ import { useDemo } from "@/components/demo-provider";
 import { LocationPicker } from "@/components/location-picker";
 import { Turnstile } from "@/components/turnstile";
 import { formatRupiah } from "@/lib/demo-data";
+import { normalizeImageToDataUrl } from "@/lib/image-file";
 import { CATEGORY_ICONS, CATEGORY_LABELS } from "@/lib/job-meta";
 import { getTurnstileSiteKey } from "@/lib/supabase/config";
 import { useUserLocation } from "@/lib/use-user-location";
-
-async function photoToDataUrl(file: File) {
-  const bitmap = await createImageBitmap(file);
-  const max = 1200;
-  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas tidak tersedia.");
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvas.toDataURL("image/jpeg", 0.75);
-}
 
 export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
   const {
@@ -76,10 +63,10 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
     if (!picked.length) return;
     setPhotoBusy(true);
     try {
-      const encoded = await Promise.all(picked.map(photoToDataUrl));
+      const encoded = await Promise.all(picked.map(normalizeImageToDataUrl));
       setDraftPhotos([...photos, ...encoded]);
-    } catch {
-      toast.error("Gagal memproses foto. Coba file lain.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Gagal memproses foto. Coba file lain.");
     } finally {
       setPhotoBusy(false);
     }

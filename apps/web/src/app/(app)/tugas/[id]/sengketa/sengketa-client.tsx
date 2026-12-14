@@ -206,7 +206,7 @@ export function SengketaClient() {
           <input
             ref={evidenceInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/*"
             hidden
             onChange={handleEvidence}
           />

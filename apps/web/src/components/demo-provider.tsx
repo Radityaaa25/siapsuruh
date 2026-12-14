@@ -710,14 +710,15 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     async (jobId: string, text: string, file?: File) => {
       const clean = text.trim();
       if (!clean && !file) return;
+      const image = file ? await normalizeImageFile(file) : undefined;
       const ctx = remoteContext();
       if (ctx) {
-        const imagePath = file ? await uploadChatPhoto(jobId, file) : undefined;
+        const imagePath = image ? await uploadChatPhoto(jobId, image) : undefined;
         await sendJobMessage(ctx.client, jobId, ctx.id, clean, imagePath);
         await refreshRemote();
         return;
       }
-      const imageUrl = file ? `data:${file.type};base64,${await fileToBase64(file)}` : undefined;
+      const imageUrl = image ? `data:${image.type};base64,${await fileToBase64(image)}` : undefined;
       const mine: ChatMessage = {
         id: uid("msg"),
         from: "me",
@@ -795,8 +796,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const uploadProof = useCallback(
     async (jobId: string, file: File, stopId?: string): Promise<void> => {
+      const normalized = await normalizeImageFile(file);
       if (remoteContext()) {
-        const normalized = await normalizeImageFile(file);
         const data = await fileToBase64(normalized);
         const response = await fetch("/api/jobs/proof", {
           method: "POST",
@@ -820,8 +821,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           job.id === jobId
             ? {
                 ...job,
-                proofs: [...(job.proofs ?? []), { label: file.name, stopId }],
-                proofPhotos: [...(job.proofPhotos ?? []), file.name],
+                proofs: [...(job.proofs ?? []), { label: normalized.name, stopId }],
+                proofPhotos: [...(job.proofPhotos ?? []), normalized.name],
               }
             : job,
         ),
@@ -832,8 +833,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const uploadDisputeEvidence = useCallback(
     async (jobId: string, file: File): Promise<void> => {
+      const normalized = await normalizeImageFile(file);
       if (remoteContext()) {
-        const normalized = await normalizeImageFile(file);
         const data = await fileToBase64(normalized);
         const response = await fetch("/api/disputes/evidence", {
           method: "POST",
@@ -851,7 +852,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         await refreshRemote();
         return;
       }
-      const label = file.name ? `Bukti · ${file.name}` : "Bukti sengketa";
+      const label = normalized.name ? `Bukti · ${normalized.name}` : "Bukti sengketa";
       setState((prev) => ({
         ...prev,
         mine: prev.mine.map((job) =>
@@ -1136,26 +1137,25 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const uploadAvatar = useCallback(
     async (file: File) => {
-      const ext =
-        file.type === "image/png" || file.name.toLowerCase().endsWith(".png")
-          ? "png"
-          : file.type === "image/webp" || file.name.toLowerCase().endsWith(".webp")
-            ? "webp"
-            : "jpg";
-      const mime = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+      const normalized = await normalizeImageFile(file);
+      if (normalized.size > 5 * 1024 * 1024) {
+        throw new Error("Foto profil terlalu besar setelah diproses. Coba gambar lain.");
+      }
+      const ext = normalized.type === "image/png" ? "png" : "jpg";
+      const mime = normalized.type === "image/png" ? "image/png" : "image/jpeg";
       const ctx = remoteContext();
       if (ctx) {
         const path = `${ctx.id}/avatar-${Date.now()}.${ext}`;
         const upload = await ctx.client.storage
           .from("avatars")
-          .upload(path, file, { contentType: mime, upsert: false });
+          .upload(path, normalized, { contentType: mime, upsert: false });
         if (upload.error) throw new Error(upload.error.message);
         const { data } = ctx.client.storage.from("avatars").getPublicUrl(path);
         await updateProfileRpc(ctx.client, ctx.id, { avatarUrl: data.publicUrl });
         await refreshRemote();
         return;
       }
-      const url = `data:${mime};base64,${await fileToBase64(file)}`;
+      const url = `data:${mime};base64,${await fileToBase64(normalized)}`;
       setState((prev) => ({ ...prev, profile: { ...prev.profile, avatarUrl: url } }));
     },
     [remoteContext, refreshRemote],

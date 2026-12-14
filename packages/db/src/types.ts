@@ -69,6 +69,7 @@ export type JobStopRow = {
 };
 
 export type ProofRow = {
+  id: string;
   job_id: string;
   uploader_id: string;
   kind: string;

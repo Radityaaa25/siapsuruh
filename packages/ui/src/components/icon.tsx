@@ -18,6 +18,7 @@ const NAMES = {
   clock: "Clock",
   "cloud-off": "CloudOff",
   copy: "Copy",
+  download: "Download",
   edit: "Pencil",
   "edit-note": "NotebookPen",
   external: "ExternalLink",

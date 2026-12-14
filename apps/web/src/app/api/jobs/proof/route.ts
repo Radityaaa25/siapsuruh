@@ -90,7 +90,10 @@ export async function POST(request: Request) {
   }
   if (!WORKABLE.has(job.data.status)) {
     return NextResponse.json(
-      { error: "Tugas belum bisa diunggah buktinya. Lakukan check-in dulu." },
+      {
+        error:
+          "Tugas belum bisa diunggah buktinya. Pastikan pembayaran sudah lunas dan tugas aktif.",
+      },
       { status: 409 },
     );
   }

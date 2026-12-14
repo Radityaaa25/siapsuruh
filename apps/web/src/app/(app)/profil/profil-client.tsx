@@ -158,9 +158,10 @@ export function ProfilClient() {
     event.target.value = "";
     if (!file) return;
     const okType =
-      /^image\/(jpeg|jpg|png|webp)$/i.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name);
+      file.type.startsWith("image/") ||
+      /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name);
     if (!okType) {
-      toast.error("Format foto harus JPG, PNG, atau WebP.");
+      toast.error("Pilih file gambar (JPG, PNG, WebP, atau HEIC).");
       return;
     }
     setUploading(true);
@@ -336,7 +337,7 @@ export function ProfilClient() {
               <input
                 ref={avatarInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/jpg"
+                accept="image/*"
                 hidden
                 onChange={handleAvatar}
               />

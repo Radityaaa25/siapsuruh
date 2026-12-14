@@ -342,6 +342,23 @@ function proofLabel(fileName: string | null, storagePath: string): string {
   return storagePath.split("/").pop() ?? "Bukti";
 }
 
+function isExternalProof(path: string): boolean {
+  return /^https?:\/\//i.test(path);
+}
+
+function mapProofRow(proof: ProofRow): JobProof {
+  const external = isExternalProof(proof.storage_path);
+  return {
+    id: proof.id,
+    label: proofLabel(proof.file_name, proof.storage_path),
+    stopId: proof.stop_id ?? undefined,
+    uploaderId: proof.uploader_id,
+    kind: proof.kind,
+    externalUrl: external ? proof.storage_path : undefined,
+    url: external ? undefined : `/api/jobs/proof-file?proofId=${encodeURIComponent(proof.id)}`,
+  };
+}
+
 function notificationTone(kind: string): Notification["tone"] {
   if (kind.includes("completed")) return "success";
   if (kind.includes("dispute")) return "warning";
@@ -604,12 +621,7 @@ export async function loadRemoteState(
   const proofMap = new Map<string, JobProof[]>();
   for (const proof of proofs) {
     const list = proofMap.get(proof.job_id) ?? [];
-    list.push({
-      label: proofLabel(proof.file_name, proof.storage_path),
-      stopId: proof.stop_id ?? undefined,
-      uploaderId: proof.uploader_id,
-      kind: proof.kind,
-    });
+    list.push(mapProofRow(proof));
     proofMap.set(proof.job_id, list);
   }
   const stopMap = new Map<string, JobStopRow[]>();
@@ -707,12 +719,7 @@ export async function fetchJobById(
     userId,
     requesterProfile: requesterProfile ?? undefined,
     solverProfile: solverProfile ?? undefined,
-    proofs: proofs.map((proof) => ({
-      label: proofLabel(proof.file_name, proof.storage_path),
-      stopId: proof.stop_id ?? undefined,
-      uploaderId: proof.uploader_id,
-      kind: proof.kind,
-    })),
+    proofs: proofs.map(mapProofRow),
     stops,
     photos: mapPhotoUrls(row, photoUrls),
     dispute: dispute

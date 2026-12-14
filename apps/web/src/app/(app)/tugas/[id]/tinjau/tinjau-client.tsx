@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
+import { ProtectedPreview } from "@/components/protected-preview";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
 import { JobPageLoading, useEnsureJob } from "@/lib/use-ensure-job";
@@ -61,7 +62,11 @@ export function TinjauClient() {
 
   const doneCount = job.checklist.filter((item) => item.done).length;
   const photos = job.proofPhotos ?? [];
+  const proofs = job.proofs ?? [];
   const completed = job.status === "completed";
+  const previewProofs = proofs.filter((proof) => proof.url);
+  const linkProofs = proofs.filter((proof) => proof.externalUrl);
+  const proofCount = proofs.length || photos.length;
   const canReview = job.role === "requester" && job.status === "submitted";
   const proofAuthor = job.role === "solver" ? state.profile.name : (job.solver?.name ?? "Solver");
   const proofInitials =
@@ -138,6 +143,17 @@ export function TinjauClient() {
         </div>
       )}
 
+      {job.mode === "online" && !completed ? (
+        <div className="notice notice--info mb-16">
+          <Icon name="lock" />
+          <span>
+            Hasil kerja online hanya ditampilkan sebagai <strong>pratinjau berwatermark</strong>.
+            Unduhan dan tautan asli terbuka setelah kamu konfirmasi selesai; saat itu dana escrow
+            dicairkan ke Solver.
+          </span>
+        </div>
+      ) : null}
+
       <Card className="card--pad mb-16">
         <div className="row--between mb-12">
           <div className="row gap-8">
@@ -146,52 +162,65 @@ export function TinjauClient() {
               Bukti dari {proofAuthor}
             </span>
           </div>
-          <Badge variant={photos.length ? "success" : "outline"} icon="camera">
-            {photos.length ? `${photos.length} foto` : "Belum ada"}
+          <Badge variant={proofCount ? "success" : "outline"} icon="camera">
+            {proofCount ? `${proofCount} file` : "Belum ada"}
           </Badge>
         </div>
-        {photos.length === 0 ? (
+
+        {previewProofs.length > 0 ? (
+          <div className="proof-grid mt-12">
+            {previewProofs.map((proof, index) => (
+              <ProtectedPreview
+                key={proof.id ?? `${proof.label}-${index}`}
+                src={proof.url ?? ""}
+                label={proof.label}
+                locked={!completed}
+                downloadHref={completed ? `${proof.url}&download=1` : undefined}
+              />
+            ))}
+          </div>
+        ) : null}
+
+        {linkProofs.length > 0 ? (
+          <div className="notice notice--info mt-12">
+            <Icon name={completed ? "link" : "lock"} />
+            <span>
+              {completed ? (
+                <>
+                  Tautan hasil:{" "}
+                  {linkProofs.map((proof, index) => (
+                    <span key={proof.id ?? proof.label}>
+                      <a
+                        href={proof.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: "var(--primary-ink)", textDecoration: "underline" }}
+                      >
+                        {proof.label}
+                      </a>
+                      {index < linkProofs.length - 1 ? " · " : ""}
+                    </span>
+                  ))}
+                </>
+              ) : (
+                "Hasil dikirim sebagai tautan. Tautan dikunci sampai kamu konfirmasi selesai agar karya Solver tidak bisa diunduh sebelum dana dicairkan."
+              )}
+            </span>
+          </div>
+        ) : null}
+
+        {proofs.length === 0 && photos.length > 0 ? (
+          <p className="tiny muted mt-8" style={{ wordBreak: "break-word" }}>
+            {photos.join(", ")}
+          </p>
+        ) : null}
+
+        {proofCount === 0 ? (
           <div className="notice notice--warning mt-12">
             <Icon name="warning" />
             <span>Belum ada bukti foto yang diunggah oleh Solver.</span>
           </div>
-        ) : (
-          <>
-            <div className="row gap-8 mt-12 wrap">
-              {photos.slice(0, 3).map((photo) => (
-                <div
-                  className="photo-thumb"
-                  key={photo}
-                  style={{ width: 72, height: 56, borderRadius: 10 }}
-                  title={photo}
-                >
-                  <Icon name="image" className="icon--sm" />
-                </div>
-              ))}
-            </div>
-            <p className="tiny muted mt-8" style={{ wordBreak: "break-word" }}>
-              {photos.map((photo, index) =>
-                /^https?:\/\//i.test(photo) ? (
-                  <a
-                    key={photo}
-                    href={photo}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ color: "var(--primary-ink)", textDecoration: "underline" }}
-                  >
-                    {photo}
-                    {index < photos.length - 1 ? " · " : ""}
-                  </a>
-                ) : (
-                  <span key={photo}>
-                    {photo}
-                    {index < photos.length - 1 ? ", " : ""}
-                  </span>
-                ),
-              )}
-            </p>
-          </>
-        )}
+        ) : null}
       </Card>
 
       <Card className="card--pad mb-16">

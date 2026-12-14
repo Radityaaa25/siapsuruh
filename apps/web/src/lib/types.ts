@@ -14,7 +14,15 @@ export type JobStop = {
   mapsUrl: string;
 };
 
-export type JobProof = { label: string; stopId?: string; uploaderId?: string; kind?: string };
+export type JobProof = {
+  id?: string;
+  label: string;
+  stopId?: string;
+  uploaderId?: string;
+  kind?: string;
+  url?: string;
+  externalUrl?: string;
+};
 
 export type Job = {
   id: string;
