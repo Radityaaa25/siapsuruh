@@ -3,7 +3,7 @@
 import { Badge, Button, Card, Icon } from "@siapsuruh/ui";
 import Link from "next/link";
 import { toast } from "sonner";
-import { useDemo } from "@/components/demo-provider";
+import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 
 export default function KondisiPage() {
@@ -148,9 +148,13 @@ export default function KondisiPage() {
           <div className="row gap-8">
             <Button
               size="sm"
-              onClick={() => {
-                topup(50_000);
-                toast.success("Top up demo Rp50.000 berhasil.");
+              onClick={async () => {
+                try {
+                  await topup(50_000);
+                  toast.success("Top up demo Rp50.000 berhasil.");
+                } catch (error) {
+                  toast.error(errorMessage(error));
+                }
               }}
             >
               <Icon name="plus" /> Top-up Demo

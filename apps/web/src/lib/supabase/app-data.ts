@@ -82,6 +82,8 @@ const NOTIF_ICON: Record<string, string> = {
   revision_requested: "refresh",
   withdrawal_requested: "wallet",
   points_redeemed: "sparkles",
+  topup: "wallet",
+  points_demo: "star-fill",
 };
 
 const NOTIF_TITLE: Record<string, string> = {
@@ -105,6 +107,8 @@ const NOTIF_TITLE: Record<string, string> = {
   revision_requested: "Revisi diminta",
   withdrawal_requested: "Penarikan saldo diminta",
   points_redeemed: "Poin berhasil ditukar",
+  topup: "Top up saldo masuk",
+  points_demo: "Poin demo ditambahkan",
 };
 
 function num(value: number | string | null | undefined): number {
@@ -367,7 +371,7 @@ function notificationTone(kind: string): Notification["tone"] {
   if (kind === "account_suspended" || kind === "identity_rejected") return "danger";
   if (kind === "account_suspension_removed" || kind === "identity_verified") return "success";
   if (kind === "job_cancelled" || kind === "revision_requested") return "warning";
-  if (kind === "points_redeemed") return "success";
+  if (kind === "points_redeemed" || kind === "topup" || kind === "points_demo") return "success";
   return "info";
 }
 

@@ -38,6 +38,12 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { findJob, getChat, seedState } from "@/lib/demo-data";
+import {
+  DEMO_TOPUP_MAX_IDR,
+  DEMO_TOPUP_MIN_IDR,
+  type DemoTopupMethod,
+  demoTopupMethodLabel,
+} from "@/lib/demo-wallet";
 import { normalizeImageFile } from "@/lib/image-file";
 import { rewardPoints } from "@/lib/job-meta";
 import { fetchJobById, loadFeedMore, loadRemoteState } from "@/lib/supabase/app-data";
@@ -79,6 +85,13 @@ function activeCenter() {
 
 type PublishLocation = { label: string; lat: number; lng: number };
 type PaymentMethod = "escrow" | "cod";
+
+export type DemoTopupInput = {
+  amount: number;
+  method?: DemoTopupMethod;
+  channel?: string;
+  idempotencyKey?: string;
+};
 
 type DemoContextValue = {
   state: DemoState;
@@ -128,7 +141,8 @@ type DemoContextValue = {
   startIdentityVerification: () => Promise<string>;
   completeDemoIdentity: () => Promise<void>;
   completeDemoPhone: () => Promise<void>;
-  topup: (amount: number) => void;
+  topup: (input: number | DemoTopupInput) => Promise<number | undefined>;
+  grantDemoPoints: (points?: number) => Promise<number | undefined>;
   redeem: (points: number) => Promise<void>;
   withdraw: (amount: number) => Promise<void>;
   markRead: (id: string) => Promise<void>;
@@ -179,7 +193,11 @@ const RPC_ERROR_TEXT: [string, string][] = [
   ["COD_DEBT_LIMIT", "Tunggakan komisi COD sudah mencapai batas."],
   ["CLAIMS_PAUSED", "Pengambilan tugas sedang dijeda sementara."],
   ["INSUFFICIENT_FUNDS", "Saldo dompetmu kurang untuk menahan dana ini. Top up dulu di Dompet."],
-  ["UNAUTHENTICATED", "Masuk dulu untuk mengambil tugas."],
+  ["INSUFFICIENT_POINTS", "Poin kamu belum cukup untuk penukaran ini."],
+  ["INVALID_POINTS", "Jumlah poin tidak valid. Tukar kelipatan 100 poin."],
+  ["WITHDRAWALS_PAUSED", "Penarikan saldo sedang dijeda sementara. Coba lagi nanti."],
+  ["INVALID_AMOUNT", "Nominal tidak valid."],
+  ["UNAUTHENTICATED", "Masuk dulu untuk melanjutkan."],
 ];
 
 export function errorMessage(error: unknown): string {
@@ -1266,18 +1284,36 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   }, [remoteContext, refreshRemote]);
 
   const topup = useCallback(
-    (amount: number) => {
-      if (remoteContext()) {
-        toast.info("Top up belum tersedia. Siapsuruh v3.1 memakai pembayaran saat tugas diambil.");
-        return;
+    async (input: number | DemoTopupInput): Promise<number | undefined> => {
+      const amount = typeof input === "number" ? input : Math.round(Number(input.amount));
+      if (!Number.isFinite(amount) || amount < DEMO_TOPUP_MIN_IDR || amount > DEMO_TOPUP_MAX_IDR) {
+        throw new Error("Nominal top up tidak valid.");
       }
+      const method: DemoTopupMethod = typeof input === "number" ? "qris" : (input.method ?? "qris");
+      const channel = typeof input === "number" ? undefined : input.channel;
+      const idempotencyKey = typeof input === "number" ? undefined : input.idempotencyKey;
+
+      if (remoteContext()) {
+        const response = await fetch("/api/wallet/demo-topup", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ amount, method, channel, idempotencyKey }),
+        });
+        const data = (await response.json()) as { balance?: number; error?: string };
+        if (!response.ok || typeof data.balance !== "number") {
+          throw new Error(data.error ?? "Gagal memproses top up.");
+        }
+        await refreshRemote();
+        return data.balance;
+      }
+
       setState((prev) => ({
         ...prev,
         balance: prev.balance + amount,
         ledger: [
           {
             id: uid("ledger"),
-            title: "Top up demo",
+            title: `Top up ${demoTopupMethodLabel(method)}`,
             detail: "Baru saja · Mode simulasi",
             amount,
             time: "Baru saja",
@@ -1300,8 +1336,50 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           ...prev.notifications,
         ],
       }));
+      return undefined;
     },
-    [remoteContext],
+    [remoteContext, refreshRemote],
+  );
+
+  const grantDemoPoints = useCallback(
+    async (points = 500): Promise<number | undefined> => {
+      const clean = Math.round(Number(points));
+      if (!Number.isFinite(clean) || clean <= 0) throw new Error("Jumlah poin tidak valid.");
+
+      if (remoteContext()) {
+        const response = await fetch("/api/wallet/demo-points", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ points: clean }),
+        });
+        const data = (await response.json()) as { points?: number; error?: string };
+        if (!response.ok || typeof data.points !== "number") {
+          throw new Error(data.error ?? "Gagal menambah poin demo.");
+        }
+        await refreshRemote();
+        return data.points;
+      }
+
+      setState((prev) => ({
+        ...prev,
+        points: prev.points + clean,
+        notifications: [
+          {
+            id: uid("notif"),
+            title: "Poin demo ditambahkan",
+            body: `${clean} poin demo siap ditukar menjadi saldo.`,
+            time: "Baru saja",
+            icon: "star-fill",
+            tone: "info",
+            read: false,
+            href: "/dompet",
+          },
+          ...prev.notifications,
+        ],
+      }));
+      return undefined;
+    },
+    [remoteContext, refreshRemote],
   );
 
   const redeem = useCallback(
@@ -1481,6 +1559,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       completeDemoIdentity,
       completeDemoPhone,
       topup,
+      grantDemoPoints,
       redeem,
       withdraw,
       markRead,
@@ -1529,6 +1608,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       completeDemoIdentity,
       completeDemoPhone,
       topup,
+      grantDemoPoints,
       redeem,
       withdraw,
       markRead,
