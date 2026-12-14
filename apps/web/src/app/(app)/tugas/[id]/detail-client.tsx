@@ -9,6 +9,7 @@ import { errorMessage, useDemo } from "@/components/demo-provider";
 import { SafetyActions } from "@/components/safety-actions";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
+import { useSingleFlight } from "@/lib/use-single-flight";
 
 const CATEGORY_LABEL: Record<string, string> = {
   "angkut-barang": "Angkat Barang",
@@ -37,7 +38,7 @@ export function TugasDetailClient() {
   const { state, getJob, claimJob, loadJob } = useDemo();
   const job = getJob(id);
   const [loading, setLoading] = useState(false);
-  const [claiming, setClaiming] = useState(false);
+  const { pending: claiming, run: runClaim } = useSingleFlight();
 
   useEffect(() => {
     if (job || !id) return;
@@ -119,26 +120,24 @@ export function TugasDetailClient() {
       actions.in_progress ?? { label: "Buka Chat", href: `/tugas/${id}/chat`, icon: "message" });
 
   async function claim() {
-    if (claiming) return;
-    setClaiming(true);
-    try {
-      const claimed = await claimJob(id);
-      if (!claimed) {
-        toast.error("Tugas tidak tersedia.");
-        return;
+    await runClaim(async () => {
+      try {
+        const claimed = await claimJob(id);
+        if (!claimed) {
+          toast.error("Tugas tidak tersedia.");
+          return;
+        }
+        if (claimed.paymentMethod === "cod") {
+          toast.success("Tugas COD diambil. Bayar tunai saat selesai.");
+          router.push(`/tugas/${id}/chat`);
+          return;
+        }
+        toast.success("Tugas diambil. Selesaikan pembayaran untuk mulai.");
+        router.push(`/tugas/${id}/bayar`);
+      } catch (error) {
+        toast.error(errorMessage(error));
       }
-      if (claimed.paymentMethod === "cod") {
-        toast.success("Tugas COD diambil. Bayar tunai saat selesai.");
-        router.push(`/tugas/${id}/chat`);
-        return;
-      }
-      toast.success("Tugas diambil. Selesaikan pembayaran untuk mulai.");
-      router.push(`/tugas/${id}/bayar`);
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setClaiming(false);
-    }
+    });
   }
 
   return (

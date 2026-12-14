@@ -239,6 +239,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const remoteUserIdRef = useRef<string | null>(null);
   const supabaseRef = useRef<SupabaseClient | null>(null);
   const feedCursorRef = useRef<NearbyCursor | null>(null);
+  const redeemIntentRef = useRef<{ points: number; key: string } | null>(null);
+  const withdrawIntentRef = useRef<{ amount: number; key: string } | null>(null);
 
   useEffect(() => {
     try {
@@ -1384,7 +1386,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const redeem = useCallback(
     async (points: number) => {
-      if (await runRemote((client) => redeemPoints(client, points))) return;
+      const previous = redeemIntentRef.current;
+      const key = previous?.points === points ? previous.key : `redeem:${uid("intent")}`;
+      redeemIntentRef.current = { points, key };
+      if (await runRemote((client) => redeemPoints(client, points, key))) {
+        redeemIntentRef.current = null;
+        return;
+      }
       setState((prev) => {
         if (points > prev.points) return prev;
         const value = points * 10;
@@ -1419,6 +1427,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           ],
         };
       });
+      redeemIntentRef.current = null;
     },
     [runRemote],
   );
@@ -1427,7 +1436,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     async (amount: number) => {
       if (amount <= 0) throw new Error("Nominal penarikan tidak valid.");
       if (amount > state.balance) throw new Error("Saldo tidak cukup.");
-      if (await runRemote((client) => requestWithdrawalRpc(client, amount))) return;
+      const previous = withdrawIntentRef.current;
+      const key = previous?.amount === amount ? previous.key : `withdraw:${uid("intent")}`;
+      withdrawIntentRef.current = { amount, key };
+      if (await runRemote((client) => requestWithdrawalRpc(client, amount, key))) {
+        withdrawIntentRef.current = null;
+        return;
+      }
       setState((prev) => {
         if (amount > prev.balance) return prev;
         return {
@@ -1460,6 +1475,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           ],
         };
       });
+      withdrawIntentRef.current = null;
     },
     [runRemote, state.balance],
   );

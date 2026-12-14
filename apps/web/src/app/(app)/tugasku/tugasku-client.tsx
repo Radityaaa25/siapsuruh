@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { errorMessage, useDemo } from "@/components/demo-provider";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
+import { useSingleFlight } from "@/lib/use-single-flight";
 
 const CATEGORY_ICON: Record<string, string> = {
   "angkut-barang": "package",
@@ -37,7 +38,7 @@ export function TugaskuClient() {
   const [role, setRole] = useState<"requester" | "solver">("requester");
   const [status, setStatus] = useState("aktif");
   const [cancelTarget, setCancelTarget] = useState<Job | null>(null);
-  const [cancelling, setCancelling] = useState(false);
+  const { pending: cancelling, run: runCancel } = useSingleFlight();
 
   const requester = useMemo(
     () => state.mine.filter((job) => job.role === "requester"),
@@ -55,17 +56,17 @@ export function TugaskuClient() {
   );
 
   async function confirmCancel() {
-    if (!cancelTarget || cancelling) return;
-    setCancelling(true);
-    try {
-      await cancelJob(cancelTarget.id);
-      toast.success("Tugas dibatalkan. Dana escrow dikembalikan sesuai ketentuan.");
-      setCancelTarget(null);
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setCancelling(false);
-    }
+    if (!cancelTarget) return;
+    const targetId = cancelTarget.id;
+    await runCancel(async () => {
+      try {
+        await cancelJob(targetId);
+        toast.success("Tugas dibatalkan. Dana escrow dikembalikan sesuai ketentuan.");
+        setCancelTarget(null);
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+    });
   }
 
   return (

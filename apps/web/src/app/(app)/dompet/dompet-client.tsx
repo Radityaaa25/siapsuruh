@@ -13,6 +13,7 @@ import {
   type DemoTopupMethod,
   demoTopupMethodLabel,
 } from "@/lib/demo-wallet";
+import { useSingleFlight } from "@/lib/use-single-flight";
 
 const TX_ICON: Record<string, string> = {
   in: "arrow-right",
@@ -99,11 +100,11 @@ function formatCountdown(seconds: number) {
 
 export function DompetClient({ demoMode = true }: { demoMode?: boolean }) {
   const { state, topup, grantDemoPoints, redeem, withdraw } = useDemo();
-  const [redeeming, setRedeeming] = useState(false);
-  const [grantingPoints, setGrantingPoints] = useState(false);
+  const { pending: redeeming, run: runRedeem } = useSingleFlight();
+  const { pending: grantingPoints, run: runGrantPoints } = useSingleFlight();
   const [showWithdraw, setShowWithdraw] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState("50000");
-  const [withdrawing, setWithdrawing] = useState(false);
+  const { pending: withdrawing, run: runWithdraw } = useSingleFlight();
   const [showFilters, setShowFilters] = useState(false);
   const [filter, setFilter] = useState<"all" | "in" | "out" | "escrow" | "fee">("all");
   const [showAll, setShowAll] = useState(false);
@@ -114,7 +115,7 @@ export function DompetClient({ demoMode = true }: { demoMode?: boolean }) {
   const [topupMethod, setTopupMethod] = useState<DemoTopupMethod>("qris");
   const [topupChannel, setTopupChannel] = useState("QRIS");
   const [topupOrderId, setTopupOrderId] = useState("");
-  const [processing, setProcessing] = useState(false);
+  const { pending: processing, run: runTopup } = useSingleFlight();
   const [paidAmount, setPaidAmount] = useState(0);
   const [paidBalance, setPaidBalance] = useState<number | undefined>();
   const [secondsLeft, setSecondsLeft] = useState(15 * 60);
@@ -181,28 +182,25 @@ export function DompetClient({ demoMode = true }: { demoMode?: boolean }) {
   }
 
   async function payTopup() {
-    if (processing) return;
-    setProcessing(true);
-    try {
-      const balance = await topup({
-        amount: topupValue,
-        method: topupMethod,
-        channel: topupChannel,
-        idempotencyKey: topupOrderId,
-      });
-      setPaidAmount(topupValue);
-      setPaidBalance(balance);
-      setTopupStage("success");
-      toast.success(`Top up ${formatRupiah(topupValue)} berhasil.`);
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setProcessing(false);
-    }
+    await runTopup(async () => {
+      try {
+        const balance = await topup({
+          amount: topupValue,
+          method: topupMethod,
+          channel: topupChannel,
+          idempotencyKey: topupOrderId,
+        });
+        setPaidAmount(topupValue);
+        setPaidBalance(balance);
+        setTopupStage("success");
+        toast.success(`Top up ${formatRupiah(topupValue)} berhasil.`);
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+    });
   }
 
   async function handleWithdraw() {
-    if (withdrawing) return;
     const amount = Number(withdrawAmount.replace(/\D/g, ""));
     if (!amount || amount < MIN_WITHDRAW) {
       toast.info(`Minimal penarikan ${formatRupiah(MIN_WITHDRAW)}.`);
@@ -212,46 +210,41 @@ export function DompetClient({ demoMode = true }: { demoMode?: boolean }) {
       toast.error("Saldo tidak cukup untuk penarikan ini.");
       return;
     }
-    setWithdrawing(true);
-    try {
-      await withdraw(amount);
-      toast.success("Penarikan diajukan. Dana sedang diproses ke rekeningmu.");
-      setShowWithdraw(false);
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setWithdrawing(false);
-    }
+    await runWithdraw(async () => {
+      try {
+        await withdraw(amount);
+        toast.success("Penarikan diajukan. Dana sedang diproses ke rekeningmu.");
+        setShowWithdraw(false);
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+    });
   }
 
   async function handleRedeem() {
-    if (redeeming) return;
     if (state.points < 500) {
       toast.info(`Kurang ${500 - state.points} poin lagi untuk menukar 500 poin.`);
       return;
     }
-    setRedeeming(true);
-    try {
-      await redeem(500);
-      toast.success("500 poin ditukar menjadi Rp5.000 saldo.");
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setRedeeming(false);
-    }
+    await runRedeem(async () => {
+      try {
+        await redeem(500);
+        toast.success("500 poin ditukar menjadi Rp5.000 saldo.");
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+    });
   }
 
   async function handleGrantPoints() {
-    if (grantingPoints) return;
-    setGrantingPoints(true);
-    try {
-      await grantDemoPoints(500);
-      toast.success("500 poin demo ditambahkan. Coba tukar poin sekarang.");
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setGrantingPoints(false);
-    }
+    await runGrantPoints(async () => {
+      try {
+        await grantDemoPoints(500);
+        toast.success("500 poin demo ditambahkan. Coba tukar poin sekarang.");
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+    });
   }
 
   return (

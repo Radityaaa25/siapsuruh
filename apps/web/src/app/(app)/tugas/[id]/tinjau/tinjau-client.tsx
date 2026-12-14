@@ -10,6 +10,7 @@ import { ProtectedPreview } from "@/components/protected-preview";
 import { formatRupiah } from "@/lib/demo-data";
 import type { Job } from "@/lib/types";
 import { JobPageLoading, useEnsureJob } from "@/lib/use-ensure-job";
+import { useSingleFlight } from "@/lib/use-single-flight";
 
 function stepsFor(job: Job): Step[] {
   return ["Dibuka", "Disepakati", "Dikerjakan", "Dikirim", "Selesai"].map((label, i) => ({
@@ -25,7 +26,7 @@ export function TinjauClient() {
   const router = useRouter();
   const { state, confirmJob, requestRevision } = useDemo();
   const { job, loading } = useEnsureJob(id);
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, run } = useSingleFlight();
   const [revisionNote, setRevisionNote] = useState("");
   const [showRevision, setShowRevision] = useState(false);
 
@@ -73,17 +74,15 @@ export function TinjauClient() {
     job.role === "solver" ? state.profile.initials : (job.solver?.initials ?? "SV");
 
   async function confirm() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await confirmJob(id);
-      toast.success("Pekerjaan dikonfirmasi. Dana diteruskan ke Solver.");
-      router.push(`/tugas/${id}/selesai`);
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setBusy(false);
-    }
+    await run(async () => {
+      try {
+        await confirmJob(id);
+        toast.success("Pekerjaan dikonfirmasi. Dana diteruskan ke Solver.");
+        router.push(`/tugas/${id}/selesai`);
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+    });
   }
 
   async function sendRevision() {
@@ -92,17 +91,15 @@ export function TinjauClient() {
       toast.error("Tulis catatan revisi minimal 3 karakter.");
       return;
     }
-    if (busy) return;
-    setBusy(true);
-    try {
-      await requestRevision(id, note);
-      toast.success("Permintaan revisi dikirim ke Solver.");
-      router.push(`/tugas/${id}/chat`);
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setBusy(false);
-    }
+    await run(async () => {
+      try {
+        await requestRevision(id, note);
+        toast.success("Permintaan revisi dikirim ke Solver.");
+        router.push(`/tugas/${id}/chat`);
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+    });
   }
 
   return (

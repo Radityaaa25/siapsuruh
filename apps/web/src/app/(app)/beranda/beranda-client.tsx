@@ -91,7 +91,20 @@ export function BerandaClient() {
           <div className="home-head">
             <div className="home-head-top">
               <div className="home-who">
-                <span className="home-avatar" aria-hidden="true">
+                <span
+                  className="home-avatar"
+                  aria-hidden="true"
+                  style={
+                    state.profile.avatarUrl
+                      ? {
+                          backgroundImage: `url(${state.profile.avatarUrl})`,
+                          backgroundSize: "cover",
+                          backgroundPosition: "center",
+                          color: "transparent",
+                        }
+                      : undefined
+                  }
+                >
                   {initials}
                 </span>
                 <div className="home-who-text">

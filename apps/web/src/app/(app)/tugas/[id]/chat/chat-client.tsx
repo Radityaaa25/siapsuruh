@@ -41,6 +41,7 @@ export function ChatClient() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [respondingId, setRespondingId] = useState<string | null>(null);
+  const respondingRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -148,7 +149,8 @@ export function ChatClient() {
   }
 
   async function handleOffer(offerId: string, accept: boolean) {
-    if (respondingId) return;
+    if (respondingRef.current) return;
+    respondingRef.current = offerId;
     setRespondingId(offerId);
     try {
       await respondOffer(offerId, accept);
@@ -156,6 +158,7 @@ export function ChatClient() {
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
+      respondingRef.current = null;
       setRespondingId(null);
     }
   }

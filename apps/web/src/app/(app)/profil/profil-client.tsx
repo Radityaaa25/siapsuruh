@@ -755,18 +755,24 @@ export function ProfilClient() {
               </span>
               <div className="grow">
                 <div className="s-title">Reset data demo</div>
-                <div className="s-sub">Kembalikan saldo, tugas, dan riwayat awal</div>
+                <div className="s-sub">
+                  {isSupabaseConfigured()
+                    ? "Data akunmu tersimpan di server dan tidak bisa direset dari sini"
+                    : "Kembalikan saldo, tugas, dan riwayat awal"}
+                </div>
               </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  resetDemo();
-                  toast.success("Data demo direset.");
-                }}
-              >
-                Reset
-              </Button>
+              {isSupabaseConfigured() ? null : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    resetDemo();
+                    toast.success("Data demo direset.");
+                  }}
+                >
+                  Reset
+                </Button>
+              )}
             </div>
           </Card>
 
