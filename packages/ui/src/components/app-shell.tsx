@@ -51,7 +51,7 @@ export function AppShell({
 }: {
   children: ReactNode;
   className?: string;
-  user?: { name: string; meta?: string; initials?: string };
+  user?: { name: string; meta?: string; initials?: string; avatarUrl?: string };
   balance?: string;
   points?: number;
   unread?: number;
@@ -130,7 +130,21 @@ export function AppShell({
             </Link>
           </div>
           <div className="side-user">
-            <span className="avatar">{initials}</span>
+            <span
+              className="avatar"
+              style={
+                user.avatarUrl
+                  ? {
+                      backgroundImage: `url(${user.avatarUrl})`,
+                      backgroundSize: "cover",
+                      backgroundPosition: "center",
+                      color: "transparent",
+                    }
+                  : undefined
+              }
+            >
+              {initials}
+            </span>
             <div className="grow">
               <div className="u-name">{user.name}</div>
               <div className="u-meta">{user.meta ?? `${points} poin`}</div>

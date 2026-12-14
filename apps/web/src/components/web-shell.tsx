@@ -38,6 +38,7 @@ export function WebShell({ children }: { children: ReactNode }) {
         name: state.profile.name,
         meta: `${state.profile.level} · ${state.profile.area ? state.profile.area.split(",")[0] : "Belum diatur"}`,
         initials: state.profile.initials,
+        avatarUrl: state.profile.avatarUrl,
       }}
       balance={formatRupiah(state.balance)}
       points={state.points}
