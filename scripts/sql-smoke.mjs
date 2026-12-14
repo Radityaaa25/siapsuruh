@@ -164,6 +164,7 @@ async function main() {
 
   const requester = await createUser("requester@example.com", "Rina Peminta");
   const solver = await createUser("solver@example.com", "Budi Pengerja");
+  const solver2 = await createUser("solver2@example.com", "Sari Pengerja");
   const admin = await createUser("admin@example.com", "Admin Satu");
   const system = await createUser("system@example.com", "Sistem");
 
@@ -188,6 +189,72 @@ async function main() {
     [String(a.wallet_balance_idr), String(a.escrow_balance_idr)],
     ["50000", "50000"],
   );
+
+  // --- one job can only be assigned to one solver
+  const duplicateJob = await createJob(requester, "Uji klaim ganda", 20000);
+  await setActor(solver);
+  await one("select * from public.claim_job($1)", [duplicateJob]);
+  await setActor(solver2);
+  let duplicateClaimError = "";
+  try {
+    await one("select * from public.claim_job($1)", [duplicateJob]);
+  } catch (error) {
+    duplicateClaimError = String(error.message);
+  }
+  assert("second solver blocked", duplicateClaimError.includes("JJ410 JOB_TAKEN"), true);
+  let reassignError = "";
+  try {
+    await q("update public.micro_jobs set solver_id = $1 where id = $2", [solver2, duplicateJob]);
+  } catch (error) {
+    reassignError = String(error.message);
+  }
+  assert("solver guard trigger", reassignError.includes("JJ409 JOB_ALREADY_ASSIGNED"), true);
+  await setActor(solver);
+  assert(
+    "solver cancels funded job",
+    await one("select public.cancel_job($1) as s", [duplicateJob]).then((r) => r.s),
+    "open",
+  );
+  const afterReopen = await one(
+    "select wallet_balance_idr, escrow_balance_idr from public.user_accounts where user_id = $1",
+    [requester],
+  );
+  assert(
+    "escrow refunded on reopen",
+    [String(afterReopen.wallet_balance_idr), String(afterReopen.escrow_balance_idr)],
+    ["50000", "50000"],
+  );
+  await setActor(solver);
+  assert(
+    "same solver reclaims reopened job",
+    (await one("select * from public.claim_job($1)", [duplicateJob])).status,
+    "funded",
+  );
+  const afterReclaim = await one(
+    "select wallet_balance_idr, escrow_balance_idr from public.user_accounts where user_id = $1",
+    [requester],
+  );
+  assert(
+    "escrow locked again on reclaim",
+    [String(afterReclaim.wallet_balance_idr), String(afterReclaim.escrow_balance_idr)],
+    ["30000", "70000"],
+  );
+  await setActor(requester);
+  assert(
+    "cleanup duplicate job",
+    await one("select public.cancel_job($1) as s", [duplicateJob]).then((r) => r.s),
+    "cancelled",
+  );
+  const afterCleanup = await one(
+    "select wallet_balance_idr, escrow_balance_idr from public.user_accounts where user_id = $1",
+    [requester],
+  );
+  assert(
+    "requester balance after cleanup",
+    [String(afterCleanup.wallet_balance_idr), String(afterCleanup.escrow_balance_idr)],
+    ["50000", "50000"],
+  );
+
   // --- funded-state proof upload (before check-in) is allowed for the solver
   await setActor(solver);
   await q("reset role");
@@ -249,6 +316,45 @@ async function main() {
     [job1, solver],
   );
   assert("ledger balances", [reqLedger.total, solLedger.total], ["-50000", "50000"]);
+
+  // --- reviews stay hidden until both parties review, then aggregate to profile
+  const firstReview = await one(
+    "insert into public.job_reviews (job_id, reviewer_id, reviewee_id, rating, comment) values ($1, $2, $3, $4, $5) returning revealed_at",
+    [job1, requester, solver, 5, "Mantap"],
+  );
+  assert("single review hidden", firstReview.revealed_at, null);
+  const hiddenSolver = await one(
+    "select avg_rating, rating_count from public.user_profiles where id = $1",
+    [solver],
+  );
+  assert("hidden review not counted", [hiddenSolver.avg_rating, hiddenSolver.rating_count], [null, 0]);
+  await one(
+    "insert into public.job_reviews (job_id, reviewer_id, reviewee_id, rating, comment) values ($1, $2, $3, $4, $5)",
+    [job1, solver, requester, 4, "Bagus"],
+  );
+  const ratedSolver = await one(
+    "select avg_rating, rating_count from public.user_profiles where id = $1",
+    [solver],
+  );
+  const ratedRequester = await one(
+    "select avg_rating, rating_count from public.user_profiles where id = $1",
+    [requester],
+  );
+  assert(
+    "solver rating aggregate",
+    [String(ratedSolver.avg_rating), ratedSolver.rating_count],
+    ["5.00", 1],
+  );
+  assert(
+    "requester rating aggregate",
+    [String(ratedRequester.avg_rating), ratedRequester.rating_count],
+    ["4.00", 1],
+  );
+  const unrevealed = await one(
+    "select count(*)::int as n from public.job_reviews where job_id = $1 and revealed_at is null",
+    [job1],
+  );
+  assert("paired reviews revealed", unrevealed.n, 0);
 
   // --- requester cancels in-progress: 20% compensation
   const job2 = await createJob(requester, "Antar dokumen", 40000);
@@ -528,6 +634,66 @@ async function main() {
     [true, "offline"],
   );
 
+  // --- financial actions are idempotent per intent key
+  const finance = await createUser("finance@example.com", "Fajar Keuangan");
+  await q(
+    "update public.user_accounts set wallet_balance_idr = 50000, reward_points = 1000 where user_id = $1",
+    [finance],
+  );
+  await setActor(finance);
+  assert(
+    "withdraw first",
+    await one("select public.request_withdrawal($1, $2) as s", [10000, "smoke-wd-1"]).then(
+      (r) => r.s,
+    ),
+    "requested",
+  );
+  assert(
+    "withdraw duplicate",
+    await one("select public.request_withdrawal($1, $2) as s", [10000, "smoke-wd-1"]).then(
+      (r) => r.s,
+    ),
+    "requested",
+  );
+  const afterWithdraw = await one(
+    "select wallet_balance_idr from public.user_accounts where user_id = $1",
+    [finance],
+  );
+  assert("withdraw debited once", String(afterWithdraw.wallet_balance_idr), "40000");
+  const withdrawRows = await one(
+    "select count(*)::int as n from public.wallet_transactions where user_id = $1 and idempotency_key = $2",
+    [finance, "smoke-wd-1"],
+  );
+  assert("withdraw ledger single", withdrawRows.n, 1);
+  assert(
+    "redeem first",
+    String(
+      await one("select public.redeem_points($1, $2) as v", [500, "smoke-rd-1"]).then((r) => r.v),
+    ),
+    "5000",
+  );
+  assert(
+    "redeem duplicate",
+    String(
+      await one("select public.redeem_points($1, $2) as v", [500, "smoke-rd-1"]).then((r) => r.v),
+    ),
+    "5000",
+  );
+  const afterRedeem = await one(
+    "select wallet_balance_idr, reward_points from public.user_accounts where user_id = $1",
+    [finance],
+  );
+  assert(
+    "redeem credited once",
+    [String(afterRedeem.wallet_balance_idr), afterRedeem.reward_points],
+    ["45000", 500],
+  );
+  const redeemRows = await one(
+    "select count(*)::int as n from public.wallet_transactions where user_id = $1 and idempotency_key = $2",
+    [finance, "smoke-rd-1"],
+  );
+  assert("redeem ledger single", redeemRows.n, 1);
+
   // --- RLS smoke tests as authenticated/anon roles
   const outsider = await createUser("outsider@example.com", "Orang Luar");
   const asRole = async (uid, aal, sql, params = []) => {
@@ -587,7 +753,7 @@ async function main() {
     await countAs(outsider, "aal1", "micro_jobs", "where status <> 'open'"),
     0,
   );
-  assert("requester sees all own jobs", await countAs(requester, "aal1", "micro_jobs"), 6);
+  assert("requester sees all own jobs", await countAs(requester, "aal1", "micro_jobs"), 7);
   assert(
     "requester sees own ledger only",
     await asRole(
@@ -598,15 +764,15 @@ async function main() {
     ).then((r) => r.n),
     0,
   );
-  assert("solver sees own jobs plus open feed", await countAs(solver, "aal1", "micro_jobs"), 6);
+  assert("solver sees own jobs plus open feed", await countAs(solver, "aal1", "micro_jobs"), 7);
   assert(
     "admin aal1 is not admin",
     await countAs(admin, "aal1", "micro_jobs", "where status <> 'open'"),
     0,
   );
-  assert("admin aal2 sees all jobs", await countAs(admin, "aal2", "micro_jobs"), 6);
-  assert("admin aal2 sees all accounts", await countAs(admin, "aal2", "user_accounts"), 5);
-  assert("profiles readable by all signed in", await countAs(outsider, "aal1", "user_profiles"), 5);
+  assert("admin aal2 sees all jobs", await countAs(admin, "aal2", "micro_jobs"), 7);
+  assert("admin aal2 sees all accounts", await countAs(admin, "aal2", "user_accounts"), 7);
+  assert("profiles readable by all signed in", await countAs(outsider, "aal1", "user_profiles"), 7);
 
   await setActor(outsider, "aal1");
   await q("reset role");
