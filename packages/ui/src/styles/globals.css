@@ -333,12 +333,130 @@ button {
     background: var(--surface);
     border-right: 1px solid var(--line);
     z-index: 50;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--primary) transparent;
+  }
+  .sidebar::-webkit-scrollbar {
+    width: 8px;
+  }
+  .sidebar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .sidebar::-webkit-scrollbar-thumb {
+    background: var(--primary);
+    border-radius: 99px;
+  }
+  .sidebar::-webkit-scrollbar-thumb:hover {
+    background: var(--primary-ink);
   }
   .viewport { margin-left: var(--sidebar-w); }
   .page {
     padding: 32px 32px 56px;
   }
   .bottom-nav { display: none !important; }
+}
+
+/* Layar desktop pendek (mis. 1366x768): rapatkan menu supaya tidak mepet
+   ke tepi bawah dan seluruh item tetap terlihat tanpa scroll. */
+@media (min-width: 1024px) and (max-height: 860px) {
+  .sidebar {
+    gap: 4px;
+    padding: 14px 12px;
+  }
+  .sidebar .brand {
+    padding: 2px 6px 10px;
+  }
+  .sidebar .brand-mark {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+  }
+  .sidebar .brand-name {
+    font-size: 1.0625rem;
+  }
+  .sidebar .side-nav {
+    gap: 2px;
+  }
+  .sidebar .nav-link {
+    min-height: 38px;
+    gap: 10px;
+    padding: 0 10px;
+    font-size: 0.875rem;
+  }
+  .sidebar .nav-link .icon {
+    width: 19px;
+    height: 19px;
+  }
+  .sidebar .side-label {
+    margin: 10px 10px 4px;
+  }
+  .sidebar .side-balance {
+    padding: 8px 10px;
+  }
+  .sidebar .side-user {
+    gap: 8px;
+    padding-top: 12px;
+  }
+  .sidebar .side-user .avatar {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* Firefox punya tinggi viewport efektif lebih kecil dari Zen/Chrome pada
+   ukuran jendela yang sama. Di bawah 740px rapatkan sedikit lagi; kalau
+   masih kurang, sidebar tetap bisa discroll. */
+@media (min-width: 1024px) and (max-height: 740px) {
+  .sidebar {
+    gap: 3px;
+    padding: 12px;
+  }
+  .sidebar .brand {
+    padding: 2px 6px 8px;
+  }
+  .sidebar .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+  }
+  .sidebar .brand-mark .icon {
+    width: 20px;
+    height: 20px;
+  }
+  .sidebar .brand-name {
+    font-size: 1.03125rem;
+  }
+  .sidebar .side-nav {
+    gap: 1px;
+  }
+  .sidebar .nav-link {
+    min-height: 36px;
+    gap: 10px;
+    padding: 0 10px;
+    font-size: 0.859375rem;
+  }
+  .sidebar .nav-link .icon {
+    width: 19px;
+    height: 19px;
+  }
+  .sidebar .side-label {
+    margin: 9px 10px 3px;
+  }
+  .sidebar .side-balance {
+    padding: 7px 10px;
+  }
+  .sidebar .side-user {
+    gap: 8px;
+    padding-top: 10px;
+  }
+  .sidebar .side-user .avatar {
+    width: 34px;
+    height: 34px;
+  }
 }
 
 .brand {
@@ -386,6 +504,12 @@ button {
   font-weight: 700;
 }
 .nav-link .icon { width: 21px; height: 21px; }
+.nav-link > span:not(.nav-badge) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .nav-link .nav-badge {
   margin-left: auto;
   font-size: 0.6875rem;
@@ -414,6 +538,12 @@ button {
 .side-user .avatar { width: 42px; height: 42px; }
 .side-user .u-name { font-weight: 700; font-size: 0.875rem; line-height: 1.2; }
 .side-user .u-meta { font-size: 0.75rem; color: var(--muted); }
+.side-user .u-name,
+.side-user .u-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .side-balance {
   margin-top: 4px;
   display: flex;
