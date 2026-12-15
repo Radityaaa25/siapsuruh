@@ -11,6 +11,11 @@ import { generateTotp, loadTotpSecret, saveTotpSecret } from "@/lib/totp";
 type LoginStep = "credentials" | "enroll" | "verify";
 type AdminBrowserClient = ReturnType<typeof getAdminBrowserSupabase>;
 
+// Mode demo MFA: aktif secara default supaya kode OTP selalu tampil di layar
+// tanpa aplikasi autentikator. Set env NEXT_PUBLIC_ADMIN_MFA_DEMO=0 untuk
+// mematikan (dan kembali ke TOTP normal) di produksi.
+const DEMO_MFA = process.env.NEXT_PUBLIC_ADMIN_MFA_DEMO !== "0";
+
 const INITIAL_ERRORS: Record<string, string> = {
   access: "Akses admin tidak dapat diverifikasi. Coba lagi.",
   callback: "Login eksternal gagal. Coba masuk kembali.",
@@ -100,7 +105,7 @@ export function AdminLoginForm({
       if (factorsError) throw factorsError;
 
       const verifiedFactor = factors.totp[0];
-      if (verifiedFactor) {
+      if (verifiedFactor && !DEMO_MFA) {
         setFactorId(verifiedFactor.id);
         setSecret("");
         setDeviceSecret(loadTotpSecret(verifiedFactor.id));
@@ -120,7 +125,7 @@ export function AdminLoginForm({
 
       const { data: enrollment, error: enrollmentError } = await client.auth.mfa.enroll({
         factorType: "totp",
-        friendlyName: "Siapsuruh Admin",
+        friendlyName: DEMO_MFA ? `Siapsuruh Admin ${Date.now()}` : "Siapsuruh Admin",
         issuer: "Siapsuruh Admin",
       });
 
@@ -277,6 +282,16 @@ export function AdminLoginForm({
       });
       if (verifyError) throw verifyError;
 
+      if (DEMO_MFA) {
+        // Sekarang sesi sudah aal2, jadi factor lama boleh dihapus agar tidak menumpuk.
+        const { data: allFactors } = await client.auth.mfa.listFactors();
+        for (const factor of allFactors?.totp ?? []) {
+          if (factor.id !== factorId) {
+            await client.auth.mfa.unenroll({ factorId: factor.id });
+          }
+        }
+      }
+
       const { data: assurance, error: assuranceError } =
         await client.auth.mfa.getAuthenticatorAssuranceLevel();
       if (assuranceError) throw assuranceError;
@@ -340,6 +355,13 @@ export function AdminLoginForm({
         {signedOut ? (
           <div className="card card--subtle card--pad small mb-12" role="status">
             Kamu sudah keluar dari panel admin.
+          </div>
+        ) : null}
+
+        {DEMO_MFA ? (
+          <div className="card card--subtle card--pad small mb-12" role="status">
+            Mode demo MFA aktif: factor TOTP akan di-reset dan kode OTP ditampilkan langsung di
+            layar ini.
           </div>
         ) : null}
 
