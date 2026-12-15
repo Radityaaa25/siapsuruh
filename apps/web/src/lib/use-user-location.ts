@@ -60,6 +60,14 @@ async function reverseGeocode(lat: number, lng: number): Promise<GeoPlace | null
   }
 }
 
+function getPosition(options: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  });
+}
+
+const permissionError = "Izin lokasi ditolak. Aktifkan izin lokasi di browser.";
+
 export function useUserLocation() {
   const [location, setLocationState] = useState<UserLocation | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -93,38 +101,51 @@ export function useUserLocation() {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       return { ok: false, error: "Perangkat ini tidak mendukung GPS." };
     }
+    if (!window.isSecureContext) {
+      return { ok: false, error: "Lokasi hanya bisa dipakai lewat koneksi aman (HTTPS)." };
+    }
 
-    return new Promise((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        async (position) => {
-          const lat = position.coords.latitude;
-          const lng = position.coords.longitude;
-          const place = await reverseGeocode(lat, lng);
-          const next: UserLocation = {
-            id: "gps",
-            label: place?.label || "Lokasi saat ini",
-            sublabel: place?.sublabel,
-            lat,
-            lng,
-            source: "gps",
-            provinceName: place?.province,
-            cityName: place?.city,
-          };
-          setLocation(next);
-          resolve({ ok: true, accuracy: Math.round(position.coords.accuracy), location: next });
-        },
-        (error) => {
-          resolve({
-            ok: false,
-            error:
-              error.code === 1
-                ? "Izin lokasi ditolak. Aktifkan izin lokasi di browser."
-                : "Gagal mengambil lokasi. Coba lagi.",
-          });
-        },
-        { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 },
-      );
-    });
+    let position: GeolocationPosition;
+    try {
+      position = await getPosition({ enableHighAccuracy: true, timeout: 12_000, maximumAge: 0 });
+    } catch (first) {
+      // GPS akurasi tinggi sering timeout/putus di dalam ruangan atau sinyal lemah.
+      // Coba ulang mode hemat: pakai lokasi jaringan, lebih cepat & lebih tahan gagal.
+      if ((first as GeolocationPositionError).code === 1) {
+        return { ok: false, error: permissionError };
+      }
+      try {
+        position = await getPosition({
+          enableHighAccuracy: false,
+          timeout: 15_000,
+          maximumAge: 60_000,
+        });
+      } catch (second) {
+        return {
+          ok: false,
+          error:
+            (second as GeolocationPositionError).code === 1
+              ? permissionError
+              : "Gagal mengambil lokasi. Pastikan GPS/lokasi aktif lalu coba lagi.",
+        };
+      }
+    }
+
+    const lat = position.coords.latitude;
+    const lng = position.coords.longitude;
+    const place = await reverseGeocode(lat, lng);
+    const next: UserLocation = {
+      id: "gps",
+      label: place?.label || "Lokasi saat ini",
+      sublabel: place?.sublabel,
+      lat,
+      lng,
+      source: "gps",
+      provinceName: place?.province,
+      cityName: place?.city,
+    };
+    setLocation(next);
+    return { ok: true, accuracy: Math.round(position.coords.accuracy), location: next };
   }, [setLocation]);
 
   return { location, hydrated, setLocation, clearLocation, requestGps };
