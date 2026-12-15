@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const futureSections = [
-  { label: "Review", icon: "edit-note" },
   { label: "Laporan", icon: "bar-chart", href: "/reports" },
   { label: "Sengketa", icon: "gavel", href: "/disputes" },
   { label: "Pengguna", icon: "users", href: "/users" },
@@ -23,33 +22,20 @@ function NavigationItems() {
         href="/"
         aria-current={pathname === "/" ? "page" : undefined}
       >
-        <Icon name="shield" />
-        <span>Ikhtisar</span>
+        <Icon name="edit-note" />
+        <span>Review</span>
       </Link>
-      {futureSections.map((section) =>
-        "href" in section ? (
-          <Link
-            className={`nav-link${pathname === section.href ? " is-active" : ""}`}
-            href={section.href}
-            key={section.label}
-            aria-current={pathname === section.href ? "page" : undefined}
-          >
-            <Icon name={section.icon} />
-            <span>{section.label}</span>
-          </Link>
-        ) : (
-          <span
-            className="nav-link"
-            key={section.label}
-            aria-disabled="true"
-            title="Belum tersedia"
-            style={{ cursor: "not-allowed", opacity: 0.55 }}
-          >
-            <Icon name={section.icon} />
-            <span>{section.label}</span>
-          </span>
-        ),
-      )}
+      {futureSections.map((section) => (
+        <Link
+          className={`nav-link${pathname === section.href ? " is-active" : ""}`}
+          href={section.href}
+          key={section.label}
+          aria-current={pathname === section.href ? "page" : undefined}
+        >
+          <Icon name={section.icon} />
+          <span>{section.label}</span>
+        </Link>
+      ))}
     </>
   );
 }

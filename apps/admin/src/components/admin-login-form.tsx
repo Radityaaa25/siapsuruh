@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Turnstile } from "@/components/turnstile";
 import { getAdminBrowserSupabase } from "@/lib/supabase/browser";
+import { generateTotp, loadTotpSecret, saveTotpSecret } from "@/lib/totp";
 
 type LoginStep = "credentials" | "enroll" | "verify";
 type AdminBrowserClient = ReturnType<typeof getAdminBrowserSupabase>;
@@ -48,6 +49,10 @@ export function AdminLoginForm({
   const [factorId, setFactorId] = useState("");
   const [qrCode, setQrCode] = useState("");
   const [secret, setSecret] = useState("");
+  const [deviceSecret, setDeviceSecret] = useState<string | null>(null);
+  const [deviceCode, setDeviceCode] = useState("");
+  const [deviceSeconds, setDeviceSeconds] = useState(30);
+  const lastAutoCodeRef = useRef("");
   const [aalLevel, setAalLevel] = useState<string>("aal1");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(() => initialErrorText(initialError));
@@ -97,6 +102,8 @@ export function AdminLoginForm({
       const verifiedFactor = factors.totp[0];
       if (verifiedFactor) {
         setFactorId(verifiedFactor.id);
+        setSecret("");
+        setDeviceSecret(loadTotpSecret(verifiedFactor.id));
         setStep("verify");
         setCode("");
         return;
@@ -122,6 +129,8 @@ export function AdminLoginForm({
       setFactorId(enrollment.id);
       setQrCode(enrollment.totp.qr_code);
       setSecret(enrollment.totp.secret);
+      saveTotpSecret(enrollment.id, enrollment.totp.secret);
+      setDeviceSecret(enrollment.totp.secret);
       setCode("");
       setStep("enroll");
     },
@@ -166,6 +175,39 @@ export function AdminLoginForm({
       active = false;
     };
   }, [getClient, mfaRequired, prepareAdminSession]);
+
+  useEffect(() => {
+    if (!deviceSecret) {
+      setDeviceCode("");
+      return;
+    }
+    const secretValue = deviceSecret;
+    let active = true;
+    async function refresh() {
+      try {
+        const next = await generateTotp(secretValue);
+        if (!active) return;
+        setDeviceCode(next);
+        setDeviceSeconds(30 - (Math.floor(Date.now() / 1000) % 30));
+      } catch {
+        if (active) setDeviceCode("");
+      }
+    }
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 1000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [deviceSecret]);
+
+  useEffect(() => {
+    if (!deviceCode) return;
+    setCode((current) =>
+      current === "" || current === lastAutoCodeRef.current ? deviceCode : current,
+    );
+    lastAutoCodeRef.current = deviceCode;
+  }, [deviceCode]);
 
   async function handlePasswordSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -363,8 +405,8 @@ export function AdminLoginForm({
             {step === "enroll" ? (
               <div className="col gap-10">
                 <p className="small">
-                  Pindai QR dengan aplikasi autentikator. Jika tidak bisa, masukkan secret berikut
-                  secara manual.
+                  Pindai QR dengan aplikasi autentikator. Jika tidak punya aplikasi, pakai kode OTP
+                  otomatis di bawah (disimpan di browser ini).
                 </p>
                 {qrCode ? (
                   // biome-ignore lint/performance/noImgElement: QR Supabase sudah berupa data URL SVG.
@@ -386,6 +428,35 @@ export function AdminLoginForm({
                 Masukkan kode terbaru dari aplikasi autentikator yang terdaftar.
               </p>
             )}
+
+            {deviceSecret && deviceCode ? (
+              <div className="card card--subtle card--pad small">
+                <div className="row--between gap-8">
+                  <span>
+                    Kode OTP perangkat ini: <strong className="mono">{deviceCode}</strong>
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setCode(deviceCode)}
+                  >
+                    Pakai kode
+                  </Button>
+                </div>
+                <p className="tiny mt-4">
+                  Dihitung otomatis di browser ini (berlaku ±{deviceSeconds} detik). Tidak perlu
+                  aplikasi autentikator tambahan.
+                </p>
+              </div>
+            ) : step === "verify" ? (
+              <p className="tiny">
+                Belum ada kode tersimpan di perangkat ini. Masukkan kode dari aplikasi autentikator.
+                Untuk memakai kode otomatis di browser ini, reset factor MFA lalu enroll ulang di
+                sini.
+              </p>
+            ) : null}
 
             <label className="field">
               <span className="label">Kode 6 digit</span>
