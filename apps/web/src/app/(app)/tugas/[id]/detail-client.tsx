@@ -31,6 +31,33 @@ function stepsFor(job: Job): Step[] {
   }));
 }
 
+function directionsUrl(stops?: Job["stops"]): string | null {
+  if (!stops) return null;
+  const points: Array<{ lat: number; lng: number }> = [];
+  for (const stop of stops) {
+    // Hanya titik yang alamatnya sudah terbuka (setelah kesepakatan) yang dipakai,
+    // supaya koordinat tepat tidak bocor ke pengunjung lain.
+    if (stop.address && typeof stop.lat === "number" && typeof stop.lng === "number") {
+      points.push({ lat: stop.lat, lng: stop.lng });
+    }
+  }
+  if (points.length < 2) return null;
+  const origin = points[0];
+  const destination = points[points.length - 1];
+  if (!origin || !destination) return null;
+  const waypoints = points.slice(1, -1);
+  const params = new URLSearchParams({
+    api: "1",
+    origin: `${origin.lat},${origin.lng}`,
+    destination: `${destination.lat},${destination.lng}`,
+    travelmode: "driving",
+  });
+  if (waypoints.length > 0) {
+    params.set("waypoints", waypoints.map((stop) => `${stop.lat},${stop.lng}`).join("|"));
+  }
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
 export function TugasDetailClient() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
@@ -87,6 +114,7 @@ export function TugasDetailClient() {
 
   const mine = state.mine.find((item) => item.id === job.id);
   const status = mine?.status ?? job.status;
+  const routeLink = directionsUrl(job.stops);
   const isOpen = status === "open";
   const isSolver = mine?.role === "solver";
   const isRequester = job.role === "requester";
@@ -269,6 +297,13 @@ export function TugasDetailClient() {
                     <Icon name="navigation" />
                     <span>Perkiraan jarak rute ± {(job.routeDistanceM / 1000).toFixed(1)} km.</span>
                   </div>
+                ) : null}
+                {routeLink ? (
+                  <Button asChild size="sm" variant="outline" className="mt-8">
+                    <a href={routeLink} target="_blank" rel="noreferrer">
+                      <Icon name="navigation" /> Buka rute di Maps
+                    </a>
+                  </Button>
                 ) : null}
               </div>
             ) : (
