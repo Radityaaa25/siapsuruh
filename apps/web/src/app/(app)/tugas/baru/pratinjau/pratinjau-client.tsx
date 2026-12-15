@@ -198,18 +198,18 @@ export function PratinjauClient() {
             </Link>
             <div>
               <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
-                Pratinjau Tugas AI
+                Pratinjau Tugas
               </div>
               <div className="topbar-sub">Periksa dan edit sebelum tayang</div>
             </div>
           </div>
-          <Badge variant="info" icon="sparkles">
-            AI
+          <Badge variant="info" icon="clipboard">
+            Pratinjau
           </Badge>
         </div>
         <Card className="card--pad-lg ai-loading">
           <div className="ai-loading-head">
-            <Icon name="sparkles" /> AI sedang merapikan tugasmu…
+            <Icon name="clipboard" /> Sedang menyusun tugasmu…
           </div>
           <div>
             <div className="skeleton skeleton-text" style={{ width: "30%" }} />
@@ -240,16 +240,16 @@ export function PratinjauClient() {
               <Icon name="arrow-left" />
             </Link>
             <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
-              Pratinjau Tugas AI
+              Pratinjau Tugas
             </div>
           </div>
         </div>
         <Card className="empty">
           <div className="empty-icon">
-            <Icon name="sparkles" />
+            <Icon name="clipboard" />
           </div>
           <h3>Belum ada pratinjau</h3>
-          <p>Tulis kebutuhanmu dulu agar AI bisa menyusun judul dan checklist.</p>
+          <p>Tulis kebutuhanmu dulu agar kami bisa menyusun judul dan checklist.</p>
           <Button asChild className="mt-12">
             <Link href="/tugas/baru">
               <Icon name="plus" /> Tulis tugas
@@ -328,32 +328,19 @@ export function PratinjauClient() {
           </Link>
           <div>
             <div className="topbar-title" style={{ fontSize: "1.125rem" }}>
-              Pratinjau Tugas AI
+              Pratinjau Tugas
             </div>
             <div className="topbar-sub">Periksa dan edit sebelum tayang</div>
           </div>
         </div>
-        <Badge variant={preview.source === "groq" ? "primary" : "info"} icon="sparkles">
-          {preview.source === "groq" ? "AI Groq" : "AI lokal"}
-        </Badge>
       </div>
-
-      {preview.source === "fallback" ? (
-        <div className="notice notice--info mb-16">
-          <Icon name="info" />
-          <span>
-            Groq belum aktif di lingkungan ini, jadi pratinjau dibuat dengan aturan lokal. Hasil
-            tetap bisa diedit.
-          </span>
-        </div>
-      ) : null}
 
       <div className="grid-2">
         <div className="stack-lg">
           <Card className="card--pad">
             <div className="row--between">
-              <Badge variant="primary" icon="sparkles">
-                Hasil rapikan AI
+              <Badge variant="primary" icon="clipboard">
+                Hasil susunan
               </Badge>
               <span className="tiny">Bisa diubah</span>
             </div>
@@ -484,7 +471,7 @@ export function PratinjauClient() {
               </span>
             </div>
             <p className="small muted">
-              Kamu yang menentukan harga. AI hanya menganalisis tingkat kesulitan untuk menghitung
+              Kamu yang menentukan harga. Kami hanya menganalisis tingkat kesulitan untuk menghitung
               poin Solver.
             </p>
             <p className="tiny muted mt-4">

@@ -79,7 +79,7 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (text.trim().length < 12) {
-      toast.error("Ceritakan minimal satu kalimat agar AI bisa membantu.");
+      toast.error("Ceritakan minimal satu kalimat agar kami bisa menyusun tugasmu.");
       return;
     }
     if (turnstileKey && !captchaToken) {
@@ -131,8 +131,8 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
               Tulis aja dengan bahasa sehari-hari.
             </div>
             <p className="tiny mt-4" style={{ color: "var(--on-primary-soft)", opacity: 0.8 }}>
-              Nanti AI yang rapikan jadi checklist. Harga kamu tentukan sendiri, dan semua tetap
-              bisa diedit.
+              Nanti kami rapikan jadi checklist. Harga kamu tentukan sendiri, dan semua tetap bisa
+              diedit.
             </p>
           </div>
         </div>
@@ -232,7 +232,7 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
 
         <div className="field">
           <span className="label">
-            Kategori <span className="opt">opsional, AI bisa menebak</span>
+            Kategori <span className="opt">opsional, kami bisa menebak</span>
           </span>
           <div className="chip-row">
             <button
@@ -401,7 +401,7 @@ export function PostingClient({ demoMode = true }: { demoMode?: boolean }) {
 
         <div className="stack">
           <Button type="submit" size="lg" block disabled={loading}>
-            <Icon name="sparkles" /> {loading ? "Menganalisis…" : "Analisis dengan AI"}
+            <Icon name="clipboard" /> {loading ? "Menyusun…" : "Susun Jadi Tugas"}
           </Button>
           <p className="tiny center">
             Teks akan diperiksa ulang sebelum tayang. Tugas berbahaya tidak akan dipublikasikan.

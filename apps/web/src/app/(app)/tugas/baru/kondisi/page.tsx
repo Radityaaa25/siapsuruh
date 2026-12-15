@@ -36,21 +36,21 @@ export default function KondisiPage() {
             </span>
             <div>
               <div className="strong">1. Butuh klarifikasi</div>
-              <div className="tiny">AI menanyakan satu hal sebelum melanjutkan</div>
+              <div className="tiny">Kami menanyakan satu hal sebelum melanjutkan</div>
             </div>
           </div>
           <p className="small">“Apakah di kosan ada lift atau harus naik tangga ke lantai 3?”</p>
           <div className="row gap-8 mt-12">
             <Button
               size="sm"
-              onClick={() => toast.success("Jawaban dikirim. AI melanjutkan analisis.")}
+              onClick={() => toast.success("Jawaban dikirim. Kami melanjutkan analisis.")}
             >
               Naik tangga
             </Button>
             <Button
               variant="outline"
               size="sm"
-              onClick={() => toast.success("Jawaban dikirim. AI melanjutkan analisis.")}
+              onClick={() => toast.success("Jawaban dikirim. Kami melanjutkan analisis.")}
             >
               Ada lift
             </Button>
@@ -94,7 +94,7 @@ export default function KondisiPage() {
             </span>
             <div>
               <div className="strong">3. Menunggu tinjauan</div>
-              <div className="tiny">AI tidak yakin atau layanan safety sedang turun</div>
+              <div className="tiny">Kami tidak yakin atau layanan safety sedang turun</div>
             </div>
           </div>
           <p className="small">
