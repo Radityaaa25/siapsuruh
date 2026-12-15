@@ -15,6 +15,8 @@ Jangan pernah commit nilai secret (lihat bagian Keamanan). Isi placeholder `<...
 - [ ] Provider Google diaktifkan di Supabase Auth
 - [ ] Custom SMTP dikonfigurasi (biar email konfirmasi / magic link / reset kekirim)
 - [ ] Build & deploy sukses
+- [ ] Landing + admin ter-deploy (3 project Vercel, bagian 5a)
+- [ ] Redirect URL admin (`https://<admin-domain>/auth/callback`) ditambahkan di Supabase
 - [ ] Smoke test login (email/password, Google, magic link)
 
 ---
@@ -142,6 +144,48 @@ Dashboard Supabase → **Authentication → Providers → Google**:
 
 Alternatif hosting lain (Netlify, VPS, Docker): pastikan Node ≥ 20, jalankan `pnpm install && pnpm --filter @siapsuruh/web build` lalu `pnpm --filter @siapsuruh/web start`. Gak ada ketergantungan khusus Vercel.
 
+### 5a. Tiga project Vercel (web + admin + landing)
+
+Repo ini monorepo pnpm. Bikin **3 project** Vercel terpisah, masing-masing dengan Root Directory berbeda:
+
+| Project | Root Directory | Rutin  | Environment Variables (Production)                                                                                                   |
+| ------- | -------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| web     | `apps/web`     | semua  | seluruh var bagian 2 (termasuk server-only)                                                                                          |
+| admin   | `apps/admin`   | panel  | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_APP_URL`, opsional `NEXT_PUBLIC_TURNSTILE_SITE_KEY` |
+| landing | `apps/landing` | publik | `NEXT_PUBLIC_APP_URL` (**wajib** — build digagalkan kalau kosong, lihat `apps/landing/src/lib/url.ts`)                               |
+
+Catatan:
+
+- Set **Node.js Version** project ke **20.x** (repo pakai `.nvmrc` 20.9).
+- Biarkan Install Command default (`pnpm install` dari root workspace) & Build Command default (`next build`).
+- Kunci sukses build landing = `NEXT_PUBLIC_APP_URL` terisi (URL app web, mis. `https://app.domain-lo.com`).
+- Admin tidak ditautkan dari landing/web (sengaja, `X-Robots-Tag: noindex`). Akses lewat domain terpisah + MFA aal2.
+- Setelah mengubah env, **redeploy** (env baru kebaca setelah build ulang).
+
+### 5b. Supabase Auth Redirect URLs (web + admin)
+
+Supabase Dashboard → **Authentication → URL Configuration → Redirect URLs**, tambahkan satu per baris:
+
+- `https://<web-domain>/auth/callback`
+- `https://<admin-domain>/auth/callback`
+- `http://localhost:3000/auth/callback`
+- `http://localhost:3001/auth/callback`
+
+`apps/admin/src/app/auth/callback/route.ts` menangani callback admin — tanpa entry `<admin-domain>` di atas, login Google/magic link admin gagal balik.
+
+### 5c. Login admin & MFA (aal2)
+
+Admin mewajibkan TOTP (aal2) — lihat `apps/admin/src/lib/auth/require-admin.ts`. Alur: password → enroll TOTP (QR + secret) atau verify. Kode enroll **berganti setiap reload** form; kalau authenticator menyimpan secret lama → verify "invalid". Kalau tersangkut, reset factor lalu enroll ulang (lihat `apps/web/.env.local` untuk service key):
+
+```bash
+# lihat factor MFA tiap admin
+node /tmp/opencode/admin-mfa.mjs list
+# hapus factor (agar login berikutnya enroll QR+secret baru)
+node /tmp/opencode/admin-mfa.mjs reset <email-admin>
+# generate kode dari secret yang tampil di form enroll (isi cepat sblm kedaluwarsa)
+node /tmp/opencode/totp.mjs <SECRET> --once
+```
+
 ---
 
 ## 6. Verifikasi Setelah Deploy
@@ -153,6 +197,8 @@ Alternatif hosting lain (Netlify, VPS, Docker): pastikan Node ≥ 20, jalankan `
 - [ ] Refresh halaman setelah login tetap login (cookie session aman).
 - [ ] Logout → `/masuk` lagi (belum ada tombol logout eksplisit; bisa tambah nanti).
 - [ ] Tidak ada error di console browser & log server.
+- [ ] Landing (`https://domain-lo.com`) → 200, tombol **Masuk** mengarah ke URL app web (bukan localhost).
+- [ ] Admin (`https://admin.domain-lo.com`) → halaman login; login password + TOTP verify → masuk panel.
 
 ---
 
@@ -167,14 +213,17 @@ Alternatif hosting lain (Netlify, VPS, Docker): pastikan Node ≥ 20, jalankan `
 
 ## 8. Troubleshooting Login
 
-| Gejala                                        | Penyebab umum                           | Solusi                                                            |
-| --------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------- |
-| Google: "provider is not enabled"             | Provider Google belum aktif             | Aktifkan di Supabase → Providers → Google                         |
-| Google redirect error `redirect_uri_mismatch` | Redirect URI di Google salah            | Pastikan ada `https://<project-ref>.supabase.co/auth/v1/callback` |
-| Balik ke localhost setelah login              | Site URL / Redirect URLs salah          | Perbaiki Auth → URL Configuration                                 |
-| Magic link / email konfirmasi gak datang      | SMTP default kena limit                 | Pasang custom SMTP (langkah 3c)                                   |
-| Email/password gagal                          | Password salah / email belum konfirmasi | Reset password, cek status confirmed                              |
-| Login sukses tapi balik ke `/masuk`           | Cookie/session tidak kebaca             | Cek env `NEXT_PUBLIC_*` di hosting, redeploy                      |
+| Gejala                                        | Penyebab umum                               | Solusi                                                                                      |
+| --------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Google: "provider is not enabled"             | Provider Google belum aktif                 | Aktifkan di Supabase → Providers → Google                                                   |
+| Google redirect error `redirect_uri_mismatch` | Redirect URI di Google salah                | Pastikan ada `https://<project-ref>.supabase.co/auth/v1/callback`                           |
+| Balik ke localhost setelah login              | Site URL / Redirect URLs salah              | Perbaiki Auth → URL Configuration                                                           |
+| Magic link / email konfirmasi gak datang      | SMTP default kena limit                     | Pasang custom SMTP (langkah 3c)                                                             |
+| Email/password gagal                          | Password salah / email belum konfirmasi     | Reset password, cek status confirmed                                                        |
+| Login sukses tapi balik ke `/masuk`           | Cookie/session tidak kebaca                 | Cek env `NEXT_PUBLIC_*` di hosting, redeploy                                                |
+| Admin: kode MFA selalu "invalid"              | Secret enroll stale (QR lama) / jam meleset | Reload form → secret baru → isi cepat; atau `admin-mfa.mjs reset <email>` lalu enroll ulang |
+| Admin: balik ke `/login?error=access`         | Akun belum punya baris `admin_roles`        | Tambah row `admin_roles` (role `admin`) untuk user tersebut                                 |
+| Admin: balik ke `/unauthorized`               | `is_admin()` false                          | Pastikan row `admin_roles` benar & migration RLS terpasang                                  |
 
 ---
 
